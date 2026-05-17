@@ -114,6 +114,18 @@ def load_from_pickle(codes, turnover_df=None):
         return {}
 
     df["date"] = pd.to_datetime(df["date"])
+    # 预排序：按 code+date 一次排好，省去循环内 5476 次 sort_values
+    df = df.sort_values(["code", "date"])
+
+    # 预建换手率字典 (code → DataFrame with date index)
+    # 原来在 groupby 循环内逐只扫描 turnover_df["code"].values (O(n*m)),
+    # 现在循环外建好 dict，循环内 O(1) 查表
+    turnover_map = {}
+    if turnover_df is not None:
+        for c, g in turnover_df.groupby("code"):
+            g2 = g[["date", "turnover_rate"]].copy()
+            g2["date"] = pd.to_datetime(g2["date"])
+            turnover_map[str(c).strip().zfill(6)] = g2.set_index("date")
 
     # 按 code 拆分（key 统一为6位数字代码）
     result = {}
@@ -122,11 +134,8 @@ def load_from_pickle(codes, turnover_df=None):
         group = group.sort_values("date").set_index("date")
         group["prev_close"] = group["Close"].shift(1)
 
-        # 合并换手率
-        if turnover_df is not None and short_code in turnover_df["code"].values:
-            tdf = turnover_df[turnover_df["code"] == short_code][["date", "turnover_rate"]].copy()
-            tdf["date"] = pd.to_datetime(tdf["date"])
-            tdf = tdf.set_index("date")
+        tdf = turnover_map.get(short_code)
+        if tdf is not None:
             group = group.merge(tdf, left_index=True, right_index=True, how="left")
             group["turnover_rate"] = group["turnover_rate"].fillna(0.0)
         else:
@@ -141,6 +150,9 @@ def load_all_stock_data(codes, tdx_dir: str = DEFAULT_TDX_DIR, verbose=True, n_j
     """批量加载多只股票数据，返回 {code: DataFrame}。优先使用 pickle 缓存。"""
     print("加载换手率数据...")
     turnover_df = load_stock_turnover_rate_extdata11()
+    # 保留 2024-06-01 之后的换手率（与 stock_daily.pkl 缓存对齐）
+    if turnover_df is not None and not turnover_df.empty:
+        turnover_df = turnover_df[turnover_df["date"] >= 20240601].copy()
 
     # 优先使用 pickle 缓存
     if os.path.exists(_PICKLE_PATH):

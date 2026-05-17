@@ -1,0 +1,35 @@
+{通达信副图指标}
+{===== 证据: 为什么是"板块"级 =====}
+{文章原话①: "调出RPS热力图" → "选择周期:20日、60日、120日(常用)"}
+{文章原话②: "锁定强势板块" → "看颜色:只关注深红色(RPS≥90)"}
+{说明: 本公式需设置EXTDATA计算品种为"板块指数",在板块指数K线下展示该板块}
+{      自身的RPS历史走势,不是个股数据,所以是板块级}
+{======================================}
+{板块_RPS热力图}
+{应用于板块指数K线图，显示该板块的RPS历史走势}
+{前提: 扩展数据需设置为"计算品种=板块指数"}
+{扩展数据4=20日涨幅排名, 5=60日, 2=120日, 3=250日}
+
+{=== RPS数据(板块级) ===}
+RPS20:=EXTDATA(4)/10;
+RPS60:=EXTDATA(5)/10;
+RPS120:=EXTDATA(2)/10;
+RPS250:=EXTDATA(3)/10;
+
+{=== 画线 ===}
+RPS20:EXTDATA(4)/10,COLORWHITE,LINETHICK2;
+RPS60:EXTDATA(5)/10,COLORYELLOW,LINETHICK1;
+RPS120:EXTDATA(2)/10,COLORMAGENTA,LINETHICK1;
+RPS250:EXTDATA(3)/10,COLORRED,LINETHICK1;
+
+{=== 参考线 ===}
+极强90:90,COLORRED,DOTLINE;
+强势80:80,COLORYELLOW,DOTLINE;
+弱势50:50,COLORGREEN,DOTLINE;
+
+{=== 热力着色(区间红/黄/绿) ===}
+STICKLINE(RPS20>=90,90,RPS20,1,0),COLORRED;
+STICKLINE(RPS20>=80 AND RPS20<90,80,RPS20,1,0),COLORLIBERAL;
+STICKLINE(RPS20<50,0,RPS20,1,0),COLORGREEN;
+
+DRAWTEXT_FIX(1,0.01,0,0,'板块RPS热力图 | RPS20白 RPS60黄 RPS120紫 RPS250红 | 红区≥90 黄区80-90 绿区<50'),COLORWHITE;

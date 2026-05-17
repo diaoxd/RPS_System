@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🏹 威廉·退尔 — 射苹果游戏</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <div class="game-container">
+        <!-- 标题栏 -->
+        <header class="game-header">
+            <h1>🏹 威廉·退尔 — 射苹果挑战 🍎</h1>
+        </header>
+
+        <!-- 画布区域 -->
+        <div class="canvas-wrapper">
+            <canvas id="game-canvas"></canvas>
+        </div>
+
+        <!-- 控制面板 -->
+        <div class="controls">
+            <div class="control-group names-group">
+                <label>
+                    弓箭手：<input type="text" id="p1-name" value="玩家1" maxlength="8">
+                </label>
+                <label>
+                    苹果人：<input type="text" id="p2-name" value="玩家2" maxlength="8">
+                </label>
+            </div>
+
+            <div class="control-group">
+                <label for="dist-slider">
+                    距离：<span id="dist-value">500</span>px
+                </label>
+                <input type="range" id="dist-slider" min="300" max="750" value="500" step="5">
+            </div>
+
+            <div class="control-group">
+                <label for="angle-slider">
+                    角度：<span id="angle-value">45</span>°
+                </label>
+                <input type="range" id="angle-slider" min="10" max="80" value="45" step="1">
+            </div>
+
+            <div class="control-group">
+                <label for="power-slider">
+                    力量：<span id="power-value">550</span>
+                </label>
+                <input type="range" id="power-slider" min="200" max="900" value="550" step="5">
+            </div>
+
+            <div class="button-group">
+                <button id="btn-shoot" class="btn btn-shoot">🎯 发射！（空格键）</button>
+                <button id="btn-continue" class="btn btn-continue" style="display:none;">继续</button>
+                <button id="btn-restart" class="btn btn-restart" style="display:none;">🔄 重新开始</button>
+            </div>
+
+            <div class="keyboard-hints">
+                <span>↑↓ 调整角度</span>
+                <span>←→ 调整力量</span>
+                <span>空格 发射</span>
+            </div>
+        </div>
+
+        <!-- 统计面板 -->
+        <div class="stats-panel">
+            <h3>📊 统计</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th></th>
+                        <th>射击次数</th>
+                        <th>命中次数</th>
+                        <th>命中率</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td id="stat-p1-label">玩家1</td>
+                        <td id="stat-p1-shots">0</td>
+                        <td id="stat-p1-hits">0</td>
+                        <td id="stat-p1-acc">0%</td>
+                    </tr>
+                    <tr>
+                        <td id="stat-p2-label">玩家2</td>
+                        <td id="stat-p2-shots">0</td>
+                        <td id="stat-p2-hits">0</td>
+                        <td id="stat-p2-acc">0%</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- 规则说明 -->
+        <div class="rules">
+            <h3>📜 规则</h3>
+            <ul>
+                <li>调整<strong>角度</strong>和<strong>力量</strong>，瞄准对方头顶的苹果</li>
+                <li>命中苹果 → <strong>胜利！</strong></li>
+                <li>射中人 → 对方<strong>倒下</strong>，双方<strong>交换角色</strong>，进入下一轮</li>
+                <li>未命中 → 可以<strong>继续射击</strong></li>
+                <li>拖动<strong>距离</strong>滑块调整两人之间的距离</li>
+            </ul>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js"></script>
+</body>
+</html>

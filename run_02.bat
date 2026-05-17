@@ -3,7 +3,7 @@ setlocal
 cd /d c:\tool\RPS市场分析系统
 
 REM Default port
-set PORT=5001
+set PORT=5002
 
 echo Starting RPS web service...
 start "" python web_app.py

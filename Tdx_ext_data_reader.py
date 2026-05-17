@@ -5,12 +5,13 @@
 2、数据对应关系如下
 
    板块 RPS（与板块扩展数据序号一致）：
-        读取 extdata_1~4、9.dat 获取 RPS120、RPS60、RPS20、RPS5、RPS10。
+        读取 extdata_1~4、9、12.dat 获取 RPS120、RPS60、RPS20、RPS5、RPS10、涨停家数。
         - RPS120: extdata_1.dat
         - RPS60:  extdata_2.dat
         - RPS20:  extdata_3.dat
         - RPS5:   extdata_4.dat
         - RPS10:  extdata_9.dat
+        - 涨停家数: extdata_12.dat（板块内当天涨停的股票数，计数值不参与 /10 缩放）
 
    个股 RPS（解析逻辑与板块相同，仅文件序号不同）：
         读取 extdata_5~8、10.dat 获取个股 RPS120、RPS60、RPS20、RPS5、RPS10。
@@ -21,6 +22,14 @@
         - RPS10:  extdata_10.dat
    个股换手率（扩展数据第 11 号，与个股 RPS 同结构）：
         - 换手率: extdata_11.dat → 宽表列 turnover_rate（与 code+date 对齐）
+
+   涨停家数计算规则（不同代码段的涨停幅度不同）：
+        - ST/*ST 股票:  5%
+        - 300/301 创业板: 20%
+        - 688 科创板:      20%
+        - 8 北交所:       30%
+        - 000/001/002/003 深市主板: 10%
+        - 600/601/603/605 沪市主板: 10%
 
    合并宽表前会将 ``code`` 规范为 6 位数字（``normalize_extdata_code_for_merge``），
    再按 (code, date) 合并，避免不同文件里同一证券写法不一致导致多行、与统一 ``stock_code`` 入库冲突。
@@ -82,7 +91,11 @@ RPS_FILE_MAP = {
     'RPS20':  ('extdata_3.dat', 'extdata_3.idx'),
     'RPS10':  ('extdata_9.dat', 'extdata_9.idx'),
     'RPS5':   ('extdata_4.dat', 'extdata_4.idx'),
+    'ZTS':    ('extdata_12.dat', 'extdata_12.idx'),  # 板块涨停家数（计数值，不参与 /10 缩放）
 }
+
+# 非 RPS 计数字段 —— 读取时不做 0-1000→0-100 缩放
+_NON_SCALE_FIELDS = {'ZTS'}
 
 # 个股 RPS：文件 5~8、10 对应 120/60/20/5/10（与板块相同的二进制格式）
 STOCK_RPS_FILE_MAP = {
@@ -176,7 +189,7 @@ def load_all_rps(base_dir=None, scale_0_100=True):
             continue
         try:
             df = read_extdata_dat(dat_path, idx_path)
-            if scale_0_100:
+            if scale_0_100 and name not in _NON_SCALE_FIELDS:
                 df['value'] = (df['value'] / 10).clip(0, 100)
             df = df.rename(columns={'value': name})
             result[name] = df
@@ -340,6 +353,148 @@ def load_all_stock_rps_merged(base_dir=None, scale_0_100=True):
     return merged
 
 
+# ============================================================
+# 涨停家数（ZTS）计算
+# ============================================================
+
+# 各代码段的涨停幅度
+def get_limit_up_threshold(code: str, name: str = "") -> float:
+    """
+    根据股票代码和名称返回涨停幅度（小数，如 0.10 表示 10%）。
+
+    规则：
+        - ST / *ST:  0.05（5%）
+        - 300/301:   0.20（创业板 20%）
+        - 688:       0.20（科创板 20%）
+        - 8 开头:     0.30（北交所 30%）
+        - 其他:       0.10（主板 10%）
+    """
+    name_upper = str(name).upper().strip()
+    if 'ST' in name_upper:
+        return 0.05
+
+    code = str(code).strip()
+    if code.startswith(('300', '301')):
+        return 0.20
+    if code.startswith('688'):
+        return 0.20
+    if code.startswith('8'):
+        return 0.30
+    return 0.10
+
+
+def _is_limit_up(row, threshold: float) -> bool:
+    """判断单日是否涨停：收盘价 >= 涨停价（四舍五入到分）"""
+    prev_close = row.get("prev_close", row.get("Close", 0))
+    if prev_close is None or prev_close <= 0:
+        return False
+    limit_price = round(prev_close * (1.0 + threshold), 2)
+    close = row.get("Close", 0)
+    return float(close) >= limit_price
+
+
+def detect_limit_up_dates(df, code: str = "", name: str = "") -> pd.DataFrame:
+    """
+    对单只股票的日线 DataFrame 检测涨停日。
+
+    参数
+    ----------
+    df : pd.DataFrame
+        含 Close, prev_close 列，index 为 date
+    code : 股票代码（6 位数字串）
+    name : 股票名称（用于 ST 判断）
+
+    返回
+    -------
+    pd.DataFrame
+        只保留涨停日的行，列同原 df 外加 limit_up=1
+    """
+    threshold = get_limit_up_threshold(code, name)
+    df = df.copy()
+    df["limit_up"] = df.apply(lambda row: 1 if _is_limit_up(row, threshold) else 0, axis=1)
+    return df[df["limit_up"] == 1]
+
+
+def compute_board_limit_up_count_batch(stock_data: dict, board_stock_map: dict) -> pd.DataFrame:
+    """
+    批量计算每个板块每天的涨停家数。
+
+    参数
+    ----------
+    stock_data : dict
+        {code: DataFrame}，每只股票的日线数据，需含 Close, prev_close 列，index 为 date。
+        可附带 _name 属性或通过 data_loader 加载（parse_single_file 返回 name）。
+    board_stock_map : dict
+        {board_code: {date_str: [stock_codes]}}  或  {board_code: [stock_codes]}（跨日期复用）
+        板块→成分股映射，来自 BlockPoolSelector._mapping_cache 的结构。
+
+    返回
+    -------
+    pd.DataFrame
+        列 code（板块代码）, date（YYYYMMDD int）, ZTS（涨停家数 int）
+        按 code, date 排序
+    """
+    # 先为每只股票检测涨停日：{(code, date_int): True}
+    limit_up_set = set()
+    for code, df in stock_data.items():
+        if df is None or df.empty:
+            continue
+        name = df.attrs.get("name", "")
+        threshold = get_limit_up_threshold(code, name)
+        for idx, row in df.iterrows():
+            if _is_limit_up(row, threshold):
+                try:
+                    d = pd.Timestamp(idx).strftime("%Y%m%d")
+                except Exception:
+                    d = str(idx)[:8]
+                limit_up_set.add((code, int(d)))
+
+    if not limit_up_set:
+        return pd.DataFrame(columns=["code", "date", "ZTS"])
+
+    # 按板块汇总
+    rows = []
+    for board_code, mapping in board_stock_map.items():
+        # 兼容两种 mapping 格式
+        if isinstance(mapping, dict):
+            # {date_str: [stock_codes]}
+            by_date = {}
+            for d, stocks in mapping.items():
+                if d == "_fallback":
+                    continue
+                try:
+                    d_int = int(str(d).replace("-", "")[:8])
+                except ValueError:
+                    continue
+                by_date[d_int] = stocks
+
+            for d_int, stocks in by_date.items():
+                count = sum(1 for s in stocks if (s, d_int) in limit_up_set)
+                if count > 0:
+                    rows.append({"code": board_code, "date": d_int, "ZTS": count})
+        elif isinstance(mapping, list):
+            # [stock_codes] —— 跨日期统一成分股
+            # 建立一个反向索引：stock→date
+            date_index = {}
+            for code, d_int in limit_up_set:
+                date_index.setdefault(code, set()).add(d_int)
+            # 聚合
+            counts = {}
+            for stock_code in mapping:
+                if stock_code in date_index:
+                    for d in date_index[stock_code]:
+                        key = (board_code, d)
+                        counts[key] = counts.get(key, 0) + 1
+            for (bc, d), c in counts.items():
+                rows.append({"code": bc, "date": d, "ZTS": c})
+
+    if not rows:
+        return pd.DataFrame(columns=["code", "date", "ZTS"])
+
+    result = pd.DataFrame(rows)
+    return result.sort_values(["code", "date"]).reset_index(drop=True)
+
+
 if __name__ == '__main__':
     base = DEFAULT_EXTDATA_DIR
     print(f"读取扩展数据目录: {base}")
@@ -352,8 +507,13 @@ if __name__ == '__main__':
     print("-" * 50)
     merged = load_all_rps_merged(base)
     if not merged.empty:
-        print(f"板块合并后: {len(merged)} 条")
-        print(merged.tail(100))
+        print(f"板块合并后: {len(merged)} 条, 列: {list(merged.columns)}")
+        if 'ZTS' in merged.columns:
+            zts_nonzero = merged[merged['ZTS'] > 0]
+            print(f"  涨停家数(ZTS)非零记录: {len(zts_nonzero)} 条")
+            if not zts_nonzero.empty:
+                print(zts_nonzero.tail(20))
+        print(merged.tail(10))
 
     print("-" * 50)
     stock_dict = load_all_stock_rps(base)

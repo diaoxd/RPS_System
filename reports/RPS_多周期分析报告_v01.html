@@ -1,0 +1,1070 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>RPS多周期分析报告 v01（数据库动态）</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 30px; background: #f5f7fa; }
+    .container { max-width: 100%; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+    h1 { font-size: 24px; margin: 0 0 12px 0; }
+    .layout { display: flex; gap: 16px; }
+    .board-tabs { width: 130px; display: flex; flex-direction: column; gap: 8px; }
+    .board-tab-button { padding: 10px 8px; border: 1px solid #d0d7de; background: #f3f4f6; border-radius: 8px; cursor: pointer; font-weight: bold; }
+    .board-tab-button.active { background: #d32f2f; color: #fff; }
+    .content-area { flex: 1; }
+    .tabs { display: flex; gap: 5px; margin-bottom: 20px; border-bottom: 2px solid #d0d7de; padding-bottom: 10px; }
+    .tab-button { padding: 8px 20px; font-size: 16px; font-weight: bold; border: none; background: #e9ecef; border-radius: 20px 20px 0 0; cursor: pointer; }
+    .tab-button.active { background: #d32f2f; color: white; }
+    .tab-pane { display: none; } .tab-pane.active { display: block; }
+    .table-wrapper { background: white; border-radius: 8px; padding: 15px; border: 1px solid #d0d7de; overflow-x: auto; }
+    table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+    th { background: #2c3e50; color: white; padding: 6px; text-align: center; position: sticky; top: 0; z-index: 10; }
+    td { padding: 4px 6px; border-bottom: 1px solid #e2e8f0; text-align: center; }
+    .name-cell { cursor: pointer; } .highlight-cell { background-color: #ff6666 !important; }
+    .core-title { color: #c0392b; } .trend-title { color: #e67e22; } .new-title { color: #27ae60; }
+    .rank-col { background-color: #f0f0f0; font-weight: bold; }
+    .type-industry { color: #000000; } .type-concept { color: #0066cc; }
+    .pool-info { margin-top: 12px; padding: 10px; background: #ecf0f1; border-radius: 6px; font-size: 12px; }
+    .pool-list { max-height: 86px; overflow-y: auto; margin-bottom: 6px; }
+    .change-info { font-size: 12px; margin-top: 4px; padding-top: 5px; border-top: 1px dashed #aaa; }
+    .added { color: #27ae60; font-weight: bold; }
+    .removed { color: #c0392b; font-weight: bold; }
+    .source-dest { font-weight: normal; color: #555; }
+    #sector-stock-mask {
+      display: none;
+      position: fixed;
+      z-index: 10050;
+      left: 0;
+      top: 0;
+      width: max-content;
+      max-width: min(560px, 98vw);
+      pointer-events: none;
+    }
+    #sector-stock-mask.visible { display: block; }
+    .sector-stock-mask-panel {
+      pointer-events: auto;
+      min-width: 430px;
+      max-width: min(560px, 98vw);
+      max-height: min(70vh, 480px);
+      overflow: auto;
+      background: #000000;
+      color: #ff2020;
+      border: 1px solid #441818;
+      border-radius: 4px;
+      box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.2;
+    }
+    .sector-stock-mask-title {
+      font-weight: bold;
+      margin-bottom: 4px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #331111;
+      color: #ff2020;
+      font-size: 11px;
+    }
+    .sector-stock-grid.sector-stock-table {
+      display: block;
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #6b7280;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .sg-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      font-size: 11px;
+      line-height: 1.25;
+      font-variant-numeric: tabular-nums;
+      margin: 0;
+    }
+    .sg-table col.sgc-idx { width: 28px; }
+    .sg-table col.sgc-code { width: 72px; }
+    .sg-table col.sgc-name { width: auto; }
+    .sg-table col.sgc-q { width: 60px; }
+    .sg-table col.sgc-chg { width: 56px; }
+    .sg-table col.sgc-hs { width: 52px; }
+    .sg-table thead th {
+      background: #141414;
+      color: #9ca3af;
+      font-weight: 600;
+      padding: 3px 5px;
+      border: 1px solid #9ca3af;
+      vertical-align: middle;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sg-table thead .sg-idx,
+    .sg-table thead .sg-q,
+    .sg-table thead .sg-chg,
+    .sg-table thead .sg-hs { text-align: right; }
+    .sg-table thead .sg-code,
+    .sg-table thead .sg-name { text-align: left; }
+    .sg-table tbody td {
+      padding: 2px 5px;
+      border: 1px solid #6b7280;
+      vertical-align: middle;
+    }
+    .sg-table tbody .sg-idx { text-align: right; color: #aa3333; }
+    .sg-table tbody .sg-code {
+      font-family: ui-monospace, Consolas, monospace;
+      color: #ff6666;
+      text-align: left;
+    }
+    .sg-table tbody .sg-name {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      max-width: 0;
+      color: #ff4040;
+      text-align: left;
+    }
+    .sg-table tbody .sg-q { text-align: right; color: #ff5555; }
+    .sg-table tbody .sg-chg { text-align: right; color: #ff3030; }
+    .sg-table tbody .sg-chg.sg-up { color: #ff2020; font-weight: 600; }
+    .sg-table tbody .sg-chg.sg-down { color: #1e9fd0; font-weight: 600; }
+    .sg-table tbody tr.sg-row-hi-turn td.sg-chg.sg-down { color: #0c6f8c !important; }
+    .sg-table tbody .sg-hs { text-align: right; color: #ff5555; white-space: nowrap; }
+    .sg-table tbody tr.sg-row-hi-turn { background: #fde047 !important; }
+    .sg-table tbody tr.sg-row-hi-turn td {
+      color: #991b1b !important;
+      border-color: #a8a29e !important;
+    }
+    .sector-stock-grid.sector-stock-msg .sg-msg-full {
+      padding: 6px;
+      word-break: break-word;
+      color: #ff5555;
+    }
+    .sector-stock-hint { margin-top: 6px; font-size: 10px; color: #994444; }
+    .v01-hint { font-size: 12px; color: #555; margin-left: 12px; }
+    /* 排名统计：固定视口内滚动（滚轮 / ↑↓），横向条为左实心右空心 */
+    .rank-chart-wrap { margin-top: 10px; }
+    .rank-chart-scroller {
+      width: 100%;
+      max-width: 920px;
+      height: min(480px, 52vh);
+      min-height: 280px;
+      overflow: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #fafafa;
+      box-sizing: border-box;
+    }
+    .rank-chart-scroller:focus { outline: 2px solid #93c5fd; outline-offset: 2px; }
+    .rank-chart-canvas { display: block; }
+    .rank-loading { color: #888; font-size: 13px; margin: 10px 0; }
+    .hover-toggle { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; vertical-align: middle; }
+    .hover-toggle-label { font-size: 12px; color: #374151; }
+    .hover-toggle-track {
+      display: inline-block; width: 44px; height: 24px; border-radius: 12px;
+      background: #d1d5db; position: relative; transition: background .2s;
+      flex-shrink: 0;
+    }
+    .hover-toggle-track.on { }
+    .hover-toggle-knob {
+      position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%;
+      background: #6b7280; transition: transform .2s, background .2s;
+    }
+    .hover-toggle-track.on .hover-toggle-knob { transform: translateX(20px); background: #3b82f6; }
+    .rank-filter-group { display: inline-flex; gap: 0; border-radius: 6px; overflow: hidden; border: 1px solid #cbd5e1; vertical-align: middle; }
+    .rank-filter-btn { padding: 4px 12px; font-size: 12px; border: none; background: #f8fafc; color: #64748b; cursor: pointer; border-right: 1px solid #cbd5e1; }
+    .rank-filter-btn:last-child { border-right: none; }
+    .rank-filter-btn.active { background: #d32f2f; color: #fff; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>📊 RPS多周期分析报告 v01（SQL 动态）</h1>
+  <div style="margin:6px 0; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap;">
+    <div>
+      <label>起始日期：</label><input type="date" id="startDate" value="">
+      <label>结束日期：</label><input type="date" id="endDate" value="">
+      <button type="button" id="btnLoad">从数据库加载</button>
+      <span class="v01-hint" id="loadStatus">打开页面后自动加载默认区间；也可改日期后点「从数据库加载」。</span>
+    </div>
+    <label class="hover-toggle" id="btnHoverToggle" title="点击切换成分股浮选框">
+      <span class="hover-toggle-label">成分股浮选</span>
+      <span class="hover-toggle-track on"><span class="hover-toggle-knob"></span></span>
+    </label>
+  </div>
+
+  <div class="layout">
+    <div class="board-tabs" id="boardTabNav">
+      <button class="board-tab-button active" data-board="industry" type="button">行业板块</button>
+      <button class="board-tab-button" data-board="concept" type="button">概念板块</button>
+    </div>
+    <div class="content-area">
+      <div class="tabs" id="tabNav">
+        <button class="tab-button active" data-tab="core" type="button">🔥核心池</button>
+        <button class="tab-button" data-tab="trend" type="button">📈趋势池</button>
+        <button class="tab-button" data-tab="new" type="button">🆕新生池</button>
+        <button class="tab-button" data-tab="top20" type="button">🏆前20</button>
+        <button class="tab-button" data-tab="rank" type="button">📊排名统计</button>
+      </div>
+      <div id="core-pane" class="tab-pane active"></div>
+      <div id="trend-pane" class="tab-pane"></div>
+      <div id="new-pane" class="tab-pane"></div>
+      <div id="top20-pane" class="tab-pane"></div>
+      <div id="rank-pane" class="tab-pane">
+        <div style="margin:8px 0; display:flex; align-items:center; flex-wrap:wrap; gap:6px;">
+          <label>统计天数：</label><input type="number" id="rankDays" value="20" min="3" max="100" step="1" style="width:70px;">
+          <span class="rank-filter-group" id="rankPoolGroup">
+            <button class="rank-filter-btn active" data-rf-pool="core">核心池</button>
+            <button class="rank-filter-btn" data-rf-pool="trend">趋势池</button>
+            <button class="rank-filter-btn" data-rf-pool="all">全部</button>
+          </span>
+          <span class="rank-filter-group" id="rankBoardGroup">
+            <button class="rank-filter-btn active" data-rf-board="industry">行业板块</button>
+            <button class="rank-filter-btn" data-rf-board="concept">概念板块</button>
+            <button class="rank-filter-btn" data-rf-board="all">全部板块</button>
+          </span>
+          <button type="button" id="btnRankLoad">查询</button>
+          <span style="font-size:12px;color:#888;">最近 3~100 天</span>
+        </div>
+        <div id="rank-chart"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="sector-stock-mask" aria-hidden="true">
+  <div class="sector-stock-mask-panel" id="sector-stock-mask-panel">
+    <div class="sector-stock-mask-title" id="sector-stock-mask-title">成分股</div>
+    <div class="sector-stock-grid" id="sector-stock-grid"></div>
+    <div class="sector-stock-hint" id="sector-stock-hint">序号 · 代码 · 名称 · 收盘价 · 涨幅 · 换手率（涨幅降序 TOP20）</div>
+  </div>
+</div>
+
+<script>
+  let boardData = {
+    industry: { blocksCore: [], blocksTrend: [], blocksNew: [], allDates: [], transitions: {}, top20ByDate: {} },
+    concept: { blocksCore: [], blocksTrend: [], blocksNew: [], allDates: [], transitions: {}, top20ByDate: {} }
+  };
+  let activeBoard = 'industry';
+  /** 与后端 default_days 一致：结束日变更时向前对齐的交易日个数（含起止共 N 列） */
+  let v01WindowDays = 30;
+  let rangeTradingDays = 30;
+  const poolTitles = { '🔥核心': '核心池', '📈趋势': '趋势池', '🆕新生': '新生池', '🏆前20': '前20' };
+  const poolColors = { '🔥核心': 'core-title', '📈趋势': 'trend-title', '🆕新生': 'new-title', '🏆前20': 'trend-title' };
+  let sectorHoverTimer = null;
+  let sectorLeaveTimer = null;
+  let sectorHoverEnabled = true;
+
+  function hideSectorMask() {
+    const m = document.getElementById('sector-stock-mask');
+    if (m) m.classList.remove('visible');
+    if (sectorHoverTimer) { clearTimeout(sectorHoverTimer); sectorHoverTimer = null; }
+    if (sectorLeaveTimer) { clearTimeout(sectorLeaveTimer); sectorLeaveTimer = null; }
+  }
+
+  function positionSectorPanelNear(anchorEl) {
+    const wrap = document.getElementById('sector-stock-mask');
+    const panel = document.getElementById('sector-stock-mask-panel');
+    if (!wrap || !panel || !anchorEl) return;
+    const ar = anchorEl.getBoundingClientRect();
+    const margin = 8;
+    const gap = 6;
+    const pw = panel.offsetWidth || 280;
+    const ph = panel.offsetHeight || 120;
+    let left = ar.left + ar.width / 2 - pw / 2;
+    let top = ar.bottom + gap;
+    if (top + ph > window.innerHeight - margin) top = ar.top - gap - ph;
+    if (top < margin) top = margin;
+    left = Math.max(margin, Math.min(left, window.innerWidth - pw - margin));
+    top = Math.max(margin, Math.min(top, window.innerHeight - ph - margin));
+    wrap.style.left = Math.round(left) + 'px';
+    wrap.style.top = Math.round(top) + 'px';
+  }
+
+  function finalizeSectorPanel(anchorEl) {
+    if (!anchorEl) return;
+    requestAnimationFrame(() => {
+      positionSectorPanelNear(anchorEl);
+      requestAnimationFrame(() => positionSectorPanelNear(anchorEl));
+    });
+  }
+
+  function sgEsc(s) {
+    if (s == null || s === '') return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  function sgTurnoverPctAndHi(s) {
+    let n = null;
+    if (s.turnover_num != null && s.turnover_num !== '') {
+      const v = Number(s.turnover_num);
+      if (!isNaN(v)) n = v;
+    }
+    if (n == null) {
+      const raw = (s.turnover != null) ? String(s.turnover) : '';
+      const t = raw.replace(/换手/g, '').replace(/\s+/g, ' ').trim();
+      const m = t.match(/-?[\d.]+/);
+      if (m) {
+        const v = parseFloat(m[0]);
+        if (!isNaN(v)) n = v;
+      }
+    }
+    const text = (n != null && !isNaN(n)) ? (n.toFixed(2) + '%') : '--';
+    const hi = (n != null && !isNaN(n) && n > 30);
+    return { n: n, text: text, hi: hi };
+  }
+
+  function renderSectorStockTable(stocks) {
+    const list = (stocks || []).slice(0, 20);
+    const head =
+      '<table class="sg-table" cellspacing="0">' +
+      '<colgroup>' +
+      '<col class="sgc-idx" /><col class="sgc-code" /><col class="sgc-name" />' +
+      '<col class="sgc-q" /><col class="sgc-chg" /><col class="sgc-hs" />' +
+      '</colgroup>' +
+      '<thead><tr>' +
+      '<th class="sg-idx">序号</th>' +
+      '<th class="sg-code">代码</th>' +
+      '<th class="sg-name">名称</th>' +
+      '<th class="sg-q">收盘价</th>' +
+      '<th class="sg-chg">涨幅</th>' +
+      '<th class="sg-hs">换手率</th>' +
+      '</tr></thead><tbody>';
+    const body = list.map(function(s, i) {
+      const idx = i + 1;
+      const code = sgEsc((s.code != null) ? String(s.code).trim() : '');
+      let nm = (s.name != null && String(s.name).trim() !== '') ? String(s.name).trim() : '';
+      if (!nm && s.text) {
+        const t = String(s.text);
+        const sp = t.indexOf(' ');
+        nm = sp > 0 ? t.slice(sp + 1).trim() : '';
+      }
+      const qfq = (s.qfq_close != null && String(s.qfq_close).trim() !== '')
+        ? String(s.qfq_close).trim()
+        : ((s.qfq_price != null && String(s.qfq_price).trim() !== '') ? String(s.qfq_price).trim() : '--');
+      const chg = (s.chg != null && String(s.chg).trim() !== '') ? String(s.chg).trim() : '--';
+      const to = sgTurnoverPctAndHi(s);
+      const trAttr = to.hi ? ' class="sg-row-hi-turn"' : '';
+      let cls = '';
+      if (chg !== '--') {
+        const m = chg.replace(/%/g, '').trim().match(/-?[\d.]+/);
+        if (m) {
+          const v = parseFloat(m[0]);
+          if (!isNaN(v)) {
+            if (v < 0) cls = 'sg-down';
+            else if (v > 0) cls = 'sg-up';
+          }
+        }
+      }
+      return '<tr' + trAttr + '>' +
+        '<td class="sg-idx">' + idx + '</td>' +
+        '<td class="sg-code">' + code + '</td>' +
+        '<td class="sg-name" title="' + sgEsc(nm) + '">' + sgEsc(nm || '--') + '</td>' +
+        '<td class="sg-q">' + sgEsc(qfq) + '</td>' +
+        '<td class="sg-chg ' + cls + '">' + sgEsc(chg) + '</td>' +
+        '<td class="sg-hs">' + sgEsc(to.text) + '</td>' +
+        '</tr>';
+    }).join('');
+    return head + body + '</tbody></table>';
+  }
+
+  function setSectorGridMsg(html) {
+    const grid = document.getElementById('sector-stock-grid');
+    grid.className = 'sector-stock-grid sector-stock-msg';
+    grid.innerHTML = '<div class="sg-msg-full">' + html + '</div>';
+  }
+
+  function formatSectorHoverTitle(boardCode, tradeDate, displayName) {
+    const c = (boardCode != null) ? String(boardCode).trim() : '';
+    const n = (displayName != null) ? String(displayName).trim() : '';
+    const d = (tradeDate != null) ? String(tradeDate).trim() : '';
+    let head = '成分股';
+    if (c && n && c !== n) head = c + ' ' + n;
+    else if (n) head = n;
+    else if (c) head = c;
+    return d ? (head + ' · ' + d) : head;
+  }
+
+  async function loadSectorStocks(boardCode, tradeDate, displayName, anchorEl) {
+    const mask = document.getElementById('sector-stock-mask');
+    const title = document.getElementById('sector-stock-mask-title');
+    const grid = document.getElementById('sector-stock-grid');
+    const hint = document.getElementById('sector-stock-hint');
+    if (!boardCode) {
+      title.textContent = '成分股';
+      setSectorGridMsg('无板块代码，无法查询成分股');
+      mask.classList.add('visible');
+      finalizeSectorPanel(anchorEl);
+      return;
+    }
+    title.textContent = formatSectorHoverTitle(boardCode, tradeDate, displayName);
+    if (hint) hint.textContent = '序号 · 代码 · 名称 · 收盘价 · 涨幅 · 换手率（TOP20）';
+    setSectorGridMsg('加载中…');
+    mask.classList.add('visible');
+    finalizeSectorPanel(anchorEl);
+    try {
+      const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : '';
+      if (proto === 'file:') {
+        setSectorGridMsg('请通过 Web 打开本页，例如 http://127.0.0.1:5002/report/v01');
+        finalizeSectorPanel(anchorEl);
+        return;
+      }
+      const u = new URL('/api/rps-board-stocks', location.origin);
+      u.searchParams.set('sector_code', boardCode);
+      u.searchParams.set('trade_date', tradeDate);
+      const r = await fetch(u.toString(), { cache: 'no-store', credentials: 'same-origin' });
+      if (!r.ok) {
+        setSectorGridMsg('接口返回 ' + r.status + ' ' + (r.statusText || ''));
+        finalizeSectorPanel(anchorEl);
+        return;
+      }
+      const j = await r.json();
+      const stocks = (j && j.stocks) ? j.stocks : [];
+      if (hint) {
+        const md = (j && j.metric_date) ? String(j.metric_date) : '';
+        const snap = (j && j.sector_snapshot_date) ? String(j.sector_snapshot_date) : '';
+        const cellTd = (j && j.target_date) ? String(j.target_date) : '';
+        let parts = [];
+        if (snap) {
+          const cell0 = cellTd ? cellTd.slice(0, 10) : '';
+          const snap0 = String(snap).slice(0, 10);
+          const todayLocal = (function() {
+            const d = new Date();
+            return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+          })();
+          if (cell0 && snap0 !== cell0) {
+            if (snap0 === todayLocal) {
+              parts.push('成分股快照：' + snap0 + '（优先今日入库；单元格交易日 ' + cell0 + '，行业成分不常变时列表取较新快照）');
+            } else {
+              parts.push('成分股快照：' + snap0 + '（单元格日 ' + cell0 + ' 无记录，已用最近可用快照）');
+            }
+          } else {
+            parts.push('成分股快照：' + snap0);
+          }
+        }
+        if (md) parts.push('指标日期：' + md);
+        hint.textContent = parts.length ? parts.join('；') : '序号 · 代码 · 名称 · 收盘价 · 涨幅 · 换手率（TOP20）';
+      }
+      if (!stocks.length) {
+        setSectorGridMsg((j && j.error) ? sgEsc(j.error) : '暂无成分股（请先执行成分股入库）');
+        finalizeSectorPanel(anchorEl);
+        return;
+      }
+      grid.className = 'sector-stock-grid sector-stock-table';
+      grid.innerHTML = renderSectorStockTable(stocks);
+      finalizeSectorPanel(anchorEl);
+    } catch (e) {
+      const msg = (e && e.message) ? e.message : String(e);
+      setSectorGridMsg('加载失败：' + sgEsc(msg));
+      finalizeSectorPanel(anchorEl);
+    }
+  }
+
+  function scheduleSectorMask(boardCode, tradeDate, displayName, anchorEl) {
+    if (sectorHoverTimer) clearTimeout(sectorHoverTimer);
+    sectorHoverTimer = setTimeout(() => loadSectorStocks(boardCode, tradeDate, displayName, anchorEl), 160);
+  }
+
+  function indexOfTradeDayOnOrBefore(allDates, ymd) {
+    if (!allDates || !ymd) return -1;
+    let lo = 0, hi = allDates.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (allDates[mid] <= ymd) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+    }
+    return ans;
+  }
+
+  function syncStartFromEndDate() {
+    const allDates = boardData[activeBoard].allDates || [];
+    const endEl = document.getElementById('endDate');
+    const startEl = document.getElementById('startDate');
+    if (!allDates.length || !endEl || !startEl) return;
+    const picked = endEl.value;
+    if (!picked) return;
+    let idx = allDates.indexOf(picked);
+    if (idx === -1) idx = indexOfTradeDayOnOrBefore(allDates, picked);
+    if (idx === -1) return;
+    endEl.value = allDates[idx];
+    const span = Math.max(1, v01WindowDays || rangeTradingDays);
+    const startIdx = Math.max(0, idx - (span - 1));
+    startEl.value = allDates[startIdx];
+  }
+
+  /** 结束日变更：向数据库请求「向前 N 个交易日」窗口，自动写起始/结束日期（与 rps_report_final_07.trade_date_window_ending_at 一致） */
+  async function suggestRangeFromEnd() {
+    const endEl = document.getElementById('endDate');
+    const startEl = document.getElementById('startDate');
+    const st = document.getElementById('loadStatus');
+    const e = endEl.value;
+    if (!e) return;
+    const w = Math.max(1, v01WindowDays || rangeTradingDays || 30);
+    try {
+      const r = await fetch(
+        '/api/report/v01/suggest-range?end=' + encodeURIComponent(e) + '&window=' + w,
+        { credentials: 'same-origin', cache: 'no-store' }
+      );
+      const j = await r.json();
+      if (j.ok && j.start && j.end) {
+        startEl.value = j.start;
+        endEl.value = j.end;
+        if (j.end_snapped && st) {
+          st.textContent = '结束日已对齐为最近交易日 ' + j.end + '（所选日非交易日）';
+        }
+      } else if (!j.ok && st) {
+        st.textContent = j.error || '无法对齐日期';
+      }
+    } catch (err) {
+      if (st) st.textContent = '对齐日期失败：' + (err && err.message ? err.message : String(err));
+    }
+  }
+
+  function getDatesInRange(start, end) {
+    const allDates = boardData[activeBoard].allDates || [];
+    const s = allDates.indexOf(start), e = allDates.indexOf(end);
+    if (s === -1 || e === -1) return [];
+    return allDates.slice(Math.min(s, e), Math.max(s, e) + 1);
+  }
+
+  function generateTableForPool(tag, dateList) {
+    const cur = boardData[activeBoard];
+    const isTop20 = tag === '🏆前20';
+    let blocks = tag === '🔥核心' ? cur.blocksCore : (tag === '📈趋势' ? cur.blocksTrend : cur.blocksNew);
+    if (isTop20) blocks = [];
+    if (!isTop20 && (!blocks || blocks.length === 0)) return '<p>无数据</p>';
+
+    const dailyData = {};
+    dateList.forEach(date => {
+      const arr = [];
+      if (isTop20) {
+        const topArr = (cur.top20ByDate && cur.top20ByDate[date]) ? cur.top20ByDate[date] : [];
+        topArr.forEach(x => arr.push({name:x.name, type:x.type, avg:x.avg, chartFile:x.chartFile, board_code:x.board_code||''}));
+      } else {
+        blocks.forEach(b => {
+          const avg = b.avgData[date];
+          if (avg !== null) arr.push({name:b.name, type:b.type, avg:avg, chartFile:b.chartFile, board_code:b.board_code||''});
+        });
+        arr.sort((a,b)=>b.avg-a.avg);
+      }
+      dailyData[date] = arr;
+    });
+
+    let maxRows = 0;
+    dateList.forEach(d => maxRows = Math.max(maxRows, dailyData[d].length));
+    maxRows = Math.min(maxRows, 20);
+
+    let header = '<tr><th>序号</th>';
+    dateList.forEach(d => header += `<th>${d.slice(5)}</th>`);
+    header += '</tr>';
+
+    let rows = '';
+    for (let i=0;i<maxRows;i++) {
+      let cells = `<td class="rank-col">${i+1}</td>`;
+      dateList.forEach(d => {
+        const arr = dailyData[d];
+        if (i < arr.length) {
+          const b = arr[i];
+          const tc = b.type === '行业' ? 'type-industry' : 'type-concept';
+          const text = `${b.name} (${b.avg.toFixed(1)})`;
+          const bc = (b.board_code || '').replace(/"/g, '&quot;');
+          cells += `<td><span class="name-cell ${tc}" data-name="${b.name}" data-board-code="${bc}" data-trade-date="${d}">${text}</span></td>`;
+        } else cells += '<td></td>';
+      });
+      rows += `<tr>${cells}</tr>`;
+    }
+
+    const latestDate = dateList[0];
+    const latestBlocks = dailyData[latestDate] || [];
+    const blockListText = latestBlocks.map(b => b.name).join('、');
+
+    const transMap = cur.transitions || {};
+    const trans = transMap[tag] || { '新增': [], '退出': [] };
+    let changeHtml = '<div class="change-info">';
+    if (!isTop20 && trans['新增'] && trans['新增'].length > 0) {
+      const addItems = trans['新增'].map(item => `<span class="added">↑${item[0]} <span class="source-dest">(${item[1]})</span></span>`).join(' ');
+      changeHtml += `<div>新增：${addItems}</div>`;
+    }
+    if (!isTop20 && trans['退出'] && trans['退出'].length > 0) {
+      const remItems = trans['退出'].map(item => `<span class="removed">↓${item[0]} <span class="source-dest">(${item[1]})</span></span>`).join(' ');
+      changeHtml += `<div>退出：${remItems}</div>`;
+    }
+    if (isTop20) {
+      changeHtml += '<div>说明：前20按当日综合RPS（RPS5/20/60/120均值）排序，不受分池阈值限制。</div>';
+    } else if ((!trans['新增'] || trans['新增'].length === 0) && (!trans['退出'] || trans['退出'].length === 0)) {
+      changeHtml += '<div>（与前一交易日相比无变动）</div>';
+    }
+    changeHtml += '</div>';
+
+    return `
+      <div class="table-wrapper">
+        <div class="${poolColors[tag]}"><b>${poolTitles[tag]}</b></div>
+        <table>${header}${rows}</table>
+        <div class="pool-info">
+          <div class="pool-list"><strong>当前${poolTitles[tag]}板块：</strong>${blockListText}</div>
+          ${changeHtml}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAllTables(startDate, endDate) {
+    let dates = getDatesInRange(startDate, endDate);
+    if (dates.length === 0) {
+      document.getElementById('core-pane').innerHTML = '<p>所选范围内无数据（请先加载或缩小日期）</p>';
+      document.getElementById('trend-pane').innerHTML = '';
+      document.getElementById('new-pane').innerHTML = '';
+      document.getElementById('top20-pane').innerHTML = '';
+      return;
+    }
+    dates.reverse();
+    document.getElementById('core-pane').innerHTML = generateTableForPool('🔥核心', dates);
+    document.getElementById('trend-pane').innerHTML = generateTableForPool('📈趋势', dates);
+    document.getElementById('new-pane').innerHTML = generateTableForPool('🆕新生', dates);
+    document.getElementById('top20-pane').innerHTML = generateTableForPool('🏆前20', dates);
+    bindEvents();
+  }
+
+  function bindEvents() {
+    const popPanel = document.getElementById('sector-stock-mask-panel');
+    document.querySelectorAll('.name-cell').forEach(span => {
+      span.addEventListener('mouseenter', function() {
+        if (!sectorHoverEnabled) return;
+        if (sectorLeaveTimer) { clearTimeout(sectorLeaveTimer); sectorLeaveTimer = null; }
+        const code = this.getAttribute('data-board-code') || '';
+        const td = this.getAttribute('data-trade-date') || '';
+        const nm = this.getAttribute('data-name') || '';
+        scheduleSectorMask(code, td, nm, this);
+      });
+      span.addEventListener('mouseleave', function(e) {
+        const rel = e.relatedTarget;
+        if (rel && popPanel && (popPanel === rel || popPanel.contains(rel))) return;
+        sectorLeaveTimer = setTimeout(hideSectorMask, 160);
+      });
+      span.addEventListener('click', function() {
+        const name = this.getAttribute('data-name');
+        document.querySelectorAll('.name-cell').forEach(x => x.closest('td').classList.remove('highlight-cell'));
+        document.querySelectorAll(`.name-cell[data-name="${name}"]`).forEach(x => x.closest('td').classList.add('highlight-cell'));
+      });
+      span.addEventListener('dblclick', function() {
+        const name = this.getAttribute('data-name');
+        const cur = boardData[activeBoard];
+        let block = (cur.blocksCore || []).find(b=>b.name===name) || (cur.blocksTrend || []).find(b=>b.name===name) || (cur.blocksNew || []).find(b=>b.name===name);
+        if (!block) {
+          const allTop = cur.top20ByDate || {};
+          for (const d in allTop) {
+            const hit = (allTop[d] || []).find(x => x.name === name);
+            if (hit) { block = hit; break; }
+          }
+        }
+        if (!block) return;
+        window.open('charts/' + encodeURIComponent(block.chartFile || `${name}_${block.type}.html`), '_blank');
+      });
+    });
+  }
+
+  function setupPoolTabs() {
+    const tabs = document.querySelectorAll('.tab-button');
+    tabs.forEach(btn => btn.addEventListener('click', function() {
+      tabs.forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+      document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+      document.getElementById(this.getAttribute('data-tab') + '-pane').classList.add('active');
+    }));
+  }
+
+  function setupBoardTabs() {
+    const tabs = document.querySelectorAll('.board-tab-button');
+    tabs.forEach(btn => btn.addEventListener('click', function() {
+      tabs.forEach(b => b.classList.remove('active'));
+      this.classList.add('active');
+      activeBoard = this.getAttribute('data-board');
+      syncStartFromEndDate();
+      updateTables();
+    }));
+  }
+
+  function updateTables() {
+    const s = document.getElementById('startDate').value;
+    const e = document.getElementById('endDate').value;
+    if (s && e) renderAllTables(s, e);
+  }
+
+  async function loadFromServer() {
+    const st = document.getElementById('loadStatus');
+    const s = document.getElementById('startDate').value;
+    const e = document.getElementById('endDate').value;
+    let url = '/api/report/v01/data';
+    if (s && e) url += '?start=' + encodeURIComponent(s) + '&end=' + encodeURIComponent(e);
+    st.textContent = '加载中…';
+    try {
+      const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) {
+        st.textContent = j.error || '加载失败';
+        return;
+      }
+      boardData = j.boardData;
+      rangeTradingDays = j.default_days || 30;
+      v01WindowDays = j.default_days || v01WindowDays || 30;
+      if (j.query_start) document.getElementById('startDate').value = j.query_start;
+      if (j.query_end) document.getElementById('endDate').value = j.query_end;
+      const tag = (j.cached ? '缓存' : '数据库');
+      st.textContent = '已加载（' + tag + '）区间 ' + (j.query_start || '') + ' ~ ' + (j.query_end || '');
+      updateTables();
+    } catch (e2) {
+      st.textContent = '请求失败：' + (e2 && e2.message ? e2.message : String(e2));
+    }
+  }
+
+  async function initV01Meta() {
+    try {
+      const r = await fetch('/api/report/v01/meta', { credentials: 'same-origin', cache: 'no-store' });
+      const j = await r.json();
+      if (j.ok && j.default_days) v01WindowDays = j.default_days;
+    } catch (e) {}
+  }
+
+  function getRankFilter(poolOrBoard) {
+    const sel = document.querySelector('#rank-pane .rank-filter-btn.active[data-rf-' + poolOrBoard + ']');
+    return sel ? sel.getAttribute('data-rf-' + poolOrBoard) : (poolOrBoard === 'pool' ? 'core' : 'industry');
+  }
+
+  async function loadRankStats() {
+    const chart = document.getElementById('rank-chart');
+    chart.innerHTML = '<div class="rank-loading">查询中…</div>';
+    const days = parseInt(document.getElementById('rankDays').value) || 20;
+    const pool = getRankFilter('pool');
+    const board = getRankFilter('board');
+    const allDates = (boardData[activeBoard] && boardData[activeBoard].allDates) || [];
+    // 板块维度选"全部"时，合并行业+概念的所有日期
+    let mergedDates = allDates;
+    if (board === 'all') {
+      const indDates = (boardData['industry'] && boardData['industry'].allDates) || [];
+      const conDates = (boardData['concept'] && boardData['concept'].allDates) || [];
+      const s = new Set([...indDates, ...conDates]);
+      mergedDates = Array.from(s).sort();
+    }
+    if (mergedDates.length === 0) {
+      chart.innerHTML = '<div class="rank-loading">暂无数据，请先加载报告</div>';
+      return;
+    }
+    const end = mergedDates[mergedDates.length - 1];
+    const startIdx = Math.max(0, mergedDates.length - days);
+    const start = mergedDates[startIdx];
+    const poolLabel = {core:'核心池',trend:'趋势池',all:'全部池'}[pool] || pool;
+    const boardLabel = {industry:'行业板块',concept:'概念板块',all:'全部板块'}[board] || board;
+    try {
+      const u = new URL('/api/report/v01/rank-stats', location.origin);
+      u.searchParams.set('start', start);
+      u.searchParams.set('end', end);
+      u.searchParams.set('board', board);
+      u.searchParams.set('pool', pool);
+      const r = await fetch(u.toString(), { credentials: 'same-origin', cache: 'no-store' });
+      const j = await r.json();
+      if (!j.ok) { chart.innerHTML = '<div class="rank-loading">错误：' + (j.error || '') + '</div>'; return; }
+      const rows = j.rows || [];
+      if (rows.length === 0) {
+        chart.innerHTML = '<div class="rank-loading">该区间内没有板块进入' + poolLabel + '</div>';
+        return;
+      }
+      const maxCount = rows[0].count;
+      // 后端已按次数降序：第 1 条为最多，自上而下绘制（横向圆柱）
+      const ordered = rows.slice();
+      let html = '<div class="rank-chart-wrap">';
+      html += '<div style="font-size:11px;color:#888;margin-bottom:4px;">' + poolLabel + ' · ' + boardLabel + ' · 区间 ' + start + ' ~ ' + end + '，共 ' + j.total_days + ' 个交易日，' + rows.length + ' 个板块</div>';
+      html += '<div style="font-size:11px;color:#666;margin-bottom:6px;">图表区为固定宽高；条目多时在框内<strong>滚轮</strong>滚动；<strong>↑↓</strong>、<strong>PgUp/PgDn</strong>翻页（点击图表区域后方向键生效）。</div>';
+      html += '<div class="rank-chart-scroller" id="rankChartScroller" tabindex="0" title="滚轮上下滚动；点击后可用↑↓或PgUp/PgDn">';
+      html += '<canvas class="rank-chart-canvas" id="rankCanvas"></canvas>';
+      html += '</div></div>';
+      chart.innerHTML = html;
+
+      // Canvas：横向圆柱 — 左实心（含左端盖）、右空心；行高与轨道宽度统一，超出在固定视口内滚动
+      const canvas = document.getElementById('rankCanvas');
+      const scroller = document.getElementById('rankChartScroller');
+      if (!canvas || !scroller) return;
+      const ctx = canvas.getContext('2d');
+      const dpr = window.devicePixelRatio || 1;
+
+      const n = ordered.length;
+
+      const padL = 8;
+      const padR = 52;
+      const padT = 10;
+      const padB = 12;
+      const labelColW = 132;
+      const gapAfterLabel = 28;
+
+      const maxSolidW = 150;
+      const maxHollowW = 140;
+      const minHollowW = 64;
+
+      const BAR_THICKNESS = 26;
+      const ROW_GAP = 6;
+      const rowH = BAR_THICKNESS + ROW_GAP;
+      const ellipW = Math.max(7, Math.round(BAR_THICKNESS * 0.27));
+
+      const trackW = maxSolidW + maxHollowW + ellipW;
+      const trackLeft = padL + labelColW + gapAfterLabel;
+      const innerChartW = trackLeft + trackW + padR;
+      const totalW = innerChartW;
+
+      const totalH = padT + n * rowH + padB;
+
+      canvas.style.width = totalW + 'px';
+      canvas.style.height = totalH + 'px';
+      canvas.width = Math.round(totalW * dpr);
+      canvas.height = Math.round(totalH * dpr);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(dpr, dpr);
+
+      const scrollStep = rowH;
+      function bindRankScrollerKeys() {
+        if (scroller._rankKeyBound) return;
+        scroller._rankKeyBound = true;
+        scroller.addEventListener('mousedown', function() { scroller.focus({ preventScroll: true }); });
+        scroller.addEventListener('wheel', function(ev) { ev.stopPropagation(); }, { passive: true });
+        scroller.addEventListener('keydown', function(ev) {
+          if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            ev.preventDefault();
+            scroller.scrollTop += (ev.key === 'ArrowDown' ? scrollStep : -scrollStep);
+          } else if (ev.key === 'PageDown') {
+            ev.preventDefault();
+            scroller.scrollTop += Math.max(scrollStep, Math.floor(scroller.clientHeight * 0.85));
+          } else if (ev.key === 'PageUp') {
+            ev.preventDefault();
+            scroller.scrollTop -= Math.max(scrollStep, Math.floor(scroller.clientHeight * 0.85));
+          }
+        });
+      }
+      bindRankScrollerKeys();
+
+      // 渐进蓝色系：自上而下为次数高→低，颜色与原先「右高左低」一致（最上最深）
+      const colorStops = [
+        { r: 147, g: 197, b: 253 },  // #93c5fd  低
+        { r: 96,  g: 165, b: 250 },  // #60a5fa
+        { r: 59,  g: 130, b: 246 },  // #3b82f6
+        { r: 37,  g: 99,  b: 235 },  // #2563eb
+        { r: 29,  g: 78,  b: 216 },  // #1d4ed8  高
+      ];
+
+      function barColor(i, n) {
+        const t = n > 1 ? i / (n - 1) : 0.5;
+        const seg = Math.min(t, 0.999) * (colorStops.length - 1);
+        const idx = Math.floor(seg);
+        const frac = seg - idx;
+        const a = colorStops[idx];
+        const b = colorStops[Math.min(idx + 1, colorStops.length - 1)];
+        const mix = (k) => Math.round(a[k] + (b[k] - a[k]) * frac);
+        return { r: mix('r'), g: mix('g'), b: mix('b') };
+      }
+
+      function rgbStr(c) { return 'rgb(' + c.r + ',' + c.g + ',' + c.b + ')'; }
+      function darker(c, factor) {
+        return { r: Math.round(c.r * factor), g: Math.round(c.g * factor), b: Math.round(c.b * factor) };
+      }
+
+      // 横向圆柱侧面：上下边与端面椭圆的上/下顶点同高（yTop、yTop+barH）
+      function drawCylinderBodyHoriz(x, y, w, h, c) {
+        const r = c.r, g = c.g, b = c.b;
+        const grad = ctx.createLinearGradient(0, y, 0, y + h);
+        grad.addColorStop(0,   'rgb(' + Math.round(r*0.62) + ',' + Math.round(g*0.62) + ',' + Math.round(b*0.62) + ')');
+        grad.addColorStop(0.15,'rgb(' + Math.round(r*1.05) + ',' + Math.round(g*1.05) + ',' + Math.round(b*1.05) + ')');
+        grad.addColorStop(0.45,'rgb(' + r + ',' + g + ',' + b + ')');
+        grad.addColorStop(0.8, 'rgb(' + Math.round(r*0.78) + ',' + Math.round(g*0.78) + ',' + Math.round(b*0.78) + ')');
+        grad.addColorStop(1,   'rgb(' + Math.round(r*0.55) + ',' + Math.round(g*0.55) + ',' + Math.round(b*0.55) + ')');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, w, h);
+      }
+
+      // 实心左端盖（近端面）：后画，叠在侧面之上；椭圆心 x = 左缘 + rx，顶/底与侧面 y 对齐
+      function drawSolidLeftCap(xTrackLeft, yTop, barH, ew, c) {
+        const rx = ew / 2;
+        const ry = barH / 2;
+        const cx = xTrackLeft + rx;
+        const cy = yTop + ry;
+        const topR = Math.min(255, Math.round(c.r * 1.35));
+        const topG = Math.min(255, Math.round(c.g * 1.35));
+        const topB = Math.min(255, Math.round(c.b * 1.30));
+        ctx.fillStyle = 'rgb(' + topR + ',' + topG + ',' + topB + ')';
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        const hlGrad = ctx.createRadialGradient(cx - rx * 0.35, cy - ry * 0.15, 0, cx, cy, rx);
+        hlGrad.addColorStop(0, 'rgba(255,255,255,0.45)');
+        hlGrad.addColorStop(0.5, 'rgba(255,255,255,0.1)');
+        hlGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = hlGrad;
+        ctx.beginPath();
+        ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 实心右端：与左端盖同参数的右半椭圆（筒口），与左端面平行
+      function drawSolidRightSemi(cxR, yTop, barH, ew, c) {
+        const rx = ew / 2;
+        const ry = barH / 2;
+        const cy = yTop + ry;
+        const topR = Math.min(255, Math.round(c.r * 1.35));
+        const topG = Math.min(255, Math.round(c.g * 1.35));
+        const topB = Math.min(255, Math.round(c.b * 1.30));
+        ctx.beginPath();
+        ctx.moveTo(cxR, yTop);
+        ctx.ellipse(cxR, cy, rx, ry, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.closePath();
+        ctx.fillStyle = 'rgb(' + topR + ',' + topG + ',' + topB + ')';
+        ctx.fill();
+        const hlGrad = ctx.createRadialGradient(cxR + rx * 0.35, cy - ry * 0.15, 0, cxR, cy, rx);
+        hlGrad.addColorStop(0, 'rgba(255,255,255,0.38)');
+        hlGrad.addColorStop(0.55, 'rgba(255,255,255,0.08)');
+        hlGrad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.beginPath();
+        ctx.moveTo(cxR, yTop);
+        ctx.ellipse(cxR, cy, rx, ry, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.closePath();
+        ctx.fillStyle = hlGrad;
+        ctx.fill();
+      }
+
+      // 空心管；ewLeftCap 与实心右帽一致时左端与筒口共心，衔接处被实心叠压
+      function drawHollowCylinderLeft(hollowLeft, yTop, hollowLen, barH, ew, ewLeftCap) {
+        const ewL = (ewLeftCap != null && !isNaN(ewLeftCap)) ? ewLeftCap : ew;
+        const rx = ew / 2;
+        const ry = barH / 2;
+        const yc = yTop + ry;
+        const rxL = ewL / 2;
+        const cxL = hollowLeft + rxL;
+        const cxR = hollowLeft + hollowLen - rx;
+        const innerLeft = hollowLeft + ewL;
+        const innerRight = hollowLeft + hollowLen - ew;
+        const bodyW = Math.max(0, innerRight - innerLeft);
+
+        const bodyGrad = ctx.createLinearGradient(0, yTop, 0, yTop + barH);
+        bodyGrad.addColorStop(0,    'rgba(156,163,175,0.22)');
+        bodyGrad.addColorStop(0.06, 'rgba(156,163,175,0.04)');
+        bodyGrad.addColorStop(0.18,'rgba(156,163,175,0)');
+        bodyGrad.addColorStop(0.82,'rgba(156,163,175,0)');
+        bodyGrad.addColorStop(0.94,'rgba(156,163,175,0.04)');
+        bodyGrad.addColorStop(1,    'rgba(156,163,175,0.22)');
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(innerLeft, yTop, bodyW, barH);
+
+        ctx.strokeStyle = 'rgba(120,128,140,0.55)';
+        ctx.lineWidth = Math.max(1, barH * 0.045);
+
+        ctx.beginPath();
+        ctx.moveTo(cxL, yTop);
+        ctx.lineTo(cxR, yTop);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(cxL, yTop + barH);
+        ctx.lineTo(cxR, yTop + barH);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(cxL, yc, rxL, ry, 0, Math.PI / 2, Math.PI * 3 / 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.ellipse(cxR, yc, rx, ry, 0, -Math.PI / 2, Math.PI / 2);
+        ctx.stroke();
+      }
+
+      for (let i = 0; i < n; i++) {
+        const row = ordered[i];
+        const c = barColor(n - 1 - i, n);
+        const ratio = row.count / maxCount;
+        const solidW = Math.max(10, ratio * maxSolidW);
+        const hollowW = minHollowW + (1 - ratio) * (maxHollowW - minHollowW);
+        const yBar = padT + i * rowH + ROW_GAP * 0.5;
+
+        const solidLeft = trackLeft;
+        let ewRow = Math.max(3, Math.min(ellipW, solidW - 1));
+        if (solidW < 2 * ewRow + 1) {
+          ewRow = Math.max(2, Math.floor((solidW - 1) / 2));
+        }
+        const rxRow = ewRow / 2;
+        const cxR = solidLeft + solidW - rxRow;
+        const bodyX = solidLeft + ewRow;
+        const bodyW = Math.max(1, solidW - 2 * ewRow);
+        const hollowLeft = solidLeft + solidW - ewRow;
+
+        drawHollowCylinderLeft(hollowLeft, yBar, hollowW, BAR_THICKNESS, ellipW, ewRow);
+        drawCylinderBodyHoriz(bodyX, yBar, bodyW, BAR_THICKNESS, c);
+        drawSolidRightSemi(cxR, yBar, BAR_THICKNESS, ewRow, c);
+        drawSolidLeftCap(solidLeft, yBar, BAR_THICKNESS, ewRow, c);
+
+        ctx.fillStyle = rgbStr(darker(c, 0.55));
+        ctx.font = 'bold ' + Math.max(11, Math.round(BAR_THICKNESS * 0.38)) + 'px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(row.count), hollowLeft + hollowW + 8, yBar + BAR_THICKNESS / 2);
+
+        const namePx = Math.max(11, Math.round(BAR_THICKNESS * 0.32));
+        const nameFontFamily = '"Microsoft YaHei", "SimHei", Arial';
+        if (i < 5) {
+          ctx.fillStyle = '#b91c1c';
+          ctx.font = 'bold ' + namePx + 'px ' + nameFontFamily;
+        } else {
+          ctx.fillStyle = '#333';
+          ctx.font = namePx + 'px ' + nameFontFamily;
+        }
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        let disp = row.name;
+        while (disp.length > 1 && ctx.measureText(disp + '…').width > labelColW - 4) {
+          disp = disp.slice(0, -1);
+        }
+        if (disp !== row.name) disp += '…';
+        ctx.fillText(disp, padL + labelColW, yBar + BAR_THICKNESS / 2);
+      }
+    } catch (e) {
+      chart.innerHTML = '<div class="rank-loading">请求失败：' + e.message + '</div>';
+    }
+  }
+
+  window.onload = async function() {
+    await initV01Meta();
+    document.getElementById('btnLoad').addEventListener('click', loadFromServer);
+    const endDateEl = document.getElementById('endDate');
+    if (endDateEl) endDateEl.addEventListener('change', async function() {
+      await suggestRangeFromEnd();
+      await loadFromServer();
+    });
+    setupBoardTabs();
+    setupPoolTabs();
+    await loadFromServer();
+    const popPanel = document.getElementById('sector-stock-mask-panel');
+    if (popPanel) {
+      popPanel.addEventListener('mouseenter', function() {
+        if (sectorLeaveTimer) { clearTimeout(sectorLeaveTimer); sectorLeaveTimer = null; }
+      });
+      popPanel.addEventListener('mouseleave', function() {
+        sectorLeaveTimer = setTimeout(hideSectorMask, 120);
+      });
+    }
+    window.addEventListener('scroll', hideSectorMask, true);
+    document.addEventListener('keydown', function(e) { if (e.key === 'Escape') hideSectorMask(); });
+    document.getElementById('btnRankLoad').addEventListener('click', loadRankStats);
+    // 排名统计筛选按钮切换
+    document.querySelectorAll('.rank-filter-btn').forEach(function(btn) {
+      btn.addEventListener('click', function() {
+        const group = this.parentElement;
+        group.querySelectorAll('.rank-filter-btn').forEach(function(b) { b.classList.remove('active'); });
+        this.classList.add('active');
+      });
+    });
+  };
+
+  document.getElementById('btnHoverToggle').addEventListener('click', function() {
+    sectorHoverEnabled = !sectorHoverEnabled;
+    var track = this.querySelector('.hover-toggle-track');
+    if (sectorHoverEnabled) {
+      track.classList.add('on');
+    } else {
+      track.classList.remove('on');
+      hideSectorMask();
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+{
+  "_说明": "通达信策略BLK文件监控配置 - 请修改以下配置后运行",
+
+  "blk": {
+    "monitor_dir": "C:/tool/Tdx MPV V1.24++/T0002/blocknew",
+    "monitor_file": "",
+    "poll_interval_seconds": 5
+  },
+
+  "wecom_webhook": {
+    "url": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=bacf55e7-0cbc-4c5f-b6db-d0b07465784f"
+  },
+
+  "stock_code_mapping": "stock_code_name_mapping.csv",
+
+  "state_file": "blk_watchdog_state.json"
+}

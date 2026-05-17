@@ -13,7 +13,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from bt_framework.engine import BacktestEngine
-from bt_framework.examples.mytt_strategies import (
+from bt_framework.examples.strategies.mytt_strategies import (
     MyTT_MACrossStrategy,
     MyTT_RSIFilterStrategy,
     MyTT_MACDStrategy,

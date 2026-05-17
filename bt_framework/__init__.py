@@ -3,7 +3,7 @@ bt_framework - 多品种股票回测框架
 
 用法示例:
     from bt_framework.engine import BacktestEngine
-    from bt_framework.examples.ma_cross import MACrossStrategy
+    from bt_framework.examples.strategies.ma_cross import MACrossStrategy
 
     engine = BacktestEngine()
     engine.add_stocks(['600519', '600036'])

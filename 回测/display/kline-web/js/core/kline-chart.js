@@ -107,15 +107,20 @@ KlineChart.prototype.init = function() {
     
     // 初始化WR指标功能
     this.wrIndicator = new WRIndicator(this);
-    
+
     // 初始化RSI指标功能
     this.rsiIndicator = new RSIIndicator(this);
-    
+
     // 初始化成交量指标功能
     this.volumeIndicator = new VolumeIndicator(this);
-    
+
     // 初始化量能统计功能
     this.volumeStatistics = new VolumeStatistics(this);
+
+    // 止盈线显示开关（默认开启）
+    this.protAdjEnabled = true;   // 让利修正_日线（新版HHVBARS）
+    this.stopAdjEnabled = true;   // 止盈修正_日线
+    this.oldProtAdjEnabled = true; // 旧版PROT_ADJ（状态机）
     
     // 初始化十字星功能
     this.crosshair = new Crosshair(this);
@@ -1722,8 +1727,34 @@ KlineChart.prototype.updateIndicatorBar = function() {
     if (!indicatorContent) {
         return;
     }
-    // 不显示指标信息，只保留按钮区
     indicatorContent.innerHTML = '';
+
+    // MA 开启时显示各均线独立开关
+    if (this.maIndicator && this.maIndicator.enabled) {
+        var maKeys = ['ma5', 'ma10', 'ma20', 'ma30', 'ma60', 'ma120', 'ma250'];
+        var self = this;
+        for (var i = 0; i < maKeys.length; i++) {
+            var key = maKeys[i];
+            var enabled = self.maIndicator.enabledList[key];
+            var color = self.maIndicator.colors[key];
+            var period = self.maIndicator.periods[key];
+            var btn = document.createElement('button');
+            btn.textContent = 'MA' + period;
+            btn.title = '点击切换 MA' + period;
+            btn.style.cssText = 'padding:1px 7px;margin:0 2px;border-radius:3px;cursor:pointer;font-size:11px;border:1px solid;';
+            btn.style.backgroundColor = enabled ? '#1a365d' : '#1f2937';
+            btn.style.color = enabled ? color : '#6b7280';
+            btn.style.borderColor = enabled ? color : '#4B5563';
+            btn.onclick = (function(k) {
+                return function() {
+                    self.maIndicator.enabledList[k] = !self.maIndicator.enabledList[k];
+                    self.maIndicator.saveParams();
+                    self.requestRender();
+                };
+            })(key);
+            indicatorContent.appendChild(btn);
+        }
+    }
 };
 
 // 处理窗口大小改变
@@ -2654,7 +2685,37 @@ KlineChart.prototype.processKlineData = function(stockCode, period, klineData, d
         }
         console.log('恢复RSI指标开启状态');
     }
-    
+
+    // 恢复让利修正_日线 (PROT_ADJ) 的开启状态
+    var protAdjEnabled = localStorage.getItem('protAdjEnabled');
+    if (protAdjEnabled === 'false') {
+        self.protAdjEnabled = false;
+        var protAdjBtn = document.getElementById('btn-indicator-protadj');
+        if (protAdjBtn) {
+            protAdjBtn.style.backgroundColor = '#1a365d';
+        }
+    }
+
+    // 恢复旧版PROT_ADJ（状态机版）的开启状态
+    var oldProtAdjEnabled = localStorage.getItem('oldProtAdjEnabled');
+    if (oldProtAdjEnabled === 'false') {
+        self.oldProtAdjEnabled = false;
+        var oldProtAdjBtn = document.getElementById('btn-indicator-oldprotadj');
+        if (oldProtAdjBtn) {
+            oldProtAdjBtn.style.backgroundColor = '#1a365d';
+        }
+    }
+
+    // 恢复止盈修正_日线 (STOP_ADJ) 的开启状态
+    var stopAdjEnabled = localStorage.getItem('stopAdjEnabled');
+    if (stopAdjEnabled === 'false') {
+        self.stopAdjEnabled = false;
+        var stopAdjBtn = document.getElementById('btn-indicator-stopadj');
+        if (stopAdjBtn) {
+            stopAdjBtn.style.backgroundColor = '#1a365d';
+        }
+    }
+
     // 更新自选股列表的高亮状态
     self.updateStockListHighlight();
     
@@ -2698,6 +2759,8 @@ KlineChart.prototype.loadKlineData = function(stockCode, period) {
         // 保存当前股票代码
         self.currentStockCode = stockCode;
         self.currentPeriod = period;
+        // 切换股票时清除止盈线缓存，新股票动态重新计算
+        self._protAdjCache = null;
         
         // 更新周期按钮激活状态
         self.updatePeriodButtonState(period);
@@ -3047,6 +3110,31 @@ KlineChart.prototype.bindEvents = function() {
             self.toggleRSI();
         });
     }
+
+    // 让利修正按钮事件
+    var protAdjBtn = document.getElementById('btn-indicator-protadj');
+    if (protAdjBtn) {
+        protAdjBtn.addEventListener('click', function() {
+            self.toggleProtAdj();
+        });
+    }
+
+    // 旧版PROT_ADJ按钮事件
+    var oldProtAdjBtn = document.getElementById('btn-indicator-oldprotadj');
+    if (oldProtAdjBtn) {
+        oldProtAdjBtn.addEventListener('click', function() {
+            self.toggleOldProtAdj();
+        });
+    }
+
+    // 止盈修正按钮事件
+    var stopAdjBtn = document.getElementById('btn-indicator-stopadj');
+    if (stopAdjBtn) {
+        stopAdjBtn.addEventListener('click', function() {
+            self.toggleStopAdj();
+        });
+    }
+
     // 成交量指标按钮事件
     var volumeIndicatorBtn = document.getElementById('btn-indicator-volume');
     if (volumeIndicatorBtn) {
@@ -3330,6 +3418,48 @@ KlineChart.prototype.toggleBOLL = function() {
     }
     
     // 重绘K线
+    this.requestRender();
+};
+
+// 切换让利修正_日线 (PROT_ADJ) 显示
+KlineChart.prototype.toggleProtAdj = function() {
+    this.protAdjEnabled = !this.protAdjEnabled;
+    var btn = document.getElementById('btn-indicator-protadj');
+    if (this.protAdjEnabled) {
+        btn.style.backgroundColor = '#b8860b';
+        localStorage.setItem('protAdjEnabled', 'true');
+    } else {
+        btn.style.backgroundColor = '#1a365d';
+        localStorage.setItem('protAdjEnabled', 'false');
+    }
+    this.requestRender();
+};
+
+// 切换止盈修正_日线 (STOP_ADJ) 显示
+KlineChart.prototype.toggleStopAdj = function() {
+    this.stopAdjEnabled = !this.stopAdjEnabled;
+    var btn = document.getElementById('btn-indicator-stopadj');
+    if (this.stopAdjEnabled) {
+        btn.style.backgroundColor = '#b85c00';
+        localStorage.setItem('stopAdjEnabled', 'true');
+    } else {
+        btn.style.backgroundColor = '#1a365d';
+        localStorage.setItem('stopAdjEnabled', 'false');
+    }
+    this.requestRender();
+};
+
+// 切换旧版PROT_ADJ（状态机版）显示
+KlineChart.prototype.toggleOldProtAdj = function() {
+    this.oldProtAdjEnabled = !this.oldProtAdjEnabled;
+    var btn = document.getElementById('btn-indicator-oldprotadj');
+    if (this.oldProtAdjEnabled) {
+        btn.style.backgroundColor = '#006064';
+        localStorage.setItem('oldProtAdjEnabled', 'true');
+    } else {
+        btn.style.backgroundColor = '#1a365d';
+        localStorage.setItem('oldProtAdjEnabled', 'false');
+    }
     this.requestRender();
 };
 
@@ -5391,7 +5521,13 @@ KlineChart.prototype.drawCandles = function() {
         
         // 绘制BOLL布林通道
         this.bollIndicator.render(this.ctx, visibleStartIndex, visibleEndIndex, candleWidth, this.offsetX, minPrice, maxPrice, mainChartHeight);
-        
+
+        // 绘制让利修正_日线 (PROT_ADJ) — 黄色实线（新版HHVBARS）
+        this.renderProtAdj(this.ctx, visibleStartIndex, visibleEndIndex, candleWidth, this.offsetX, minPrice, maxPrice, mainChartHeight);
+
+        // 绘制旧版PROT_ADJ — 青色虚线（状态机版，用于对比）
+        this.renderOldProtAdj(this.ctx, visibleStartIndex, visibleEndIndex, candleWidth, this.offsetX, minPrice, maxPrice, mainChartHeight);
+
         // 绘制MACD副图
         if (this.macdIndicator.enabled) {
             this.macdIndicator.render(this.ctx, visibleStartIndex, visibleEndIndex, candleWidth, this.offsetX, mainChartHeight);
@@ -5768,6 +5904,368 @@ KlineChart.prototype.drawCandles = function() {
             this.ctx.textBaseline = 'middle';
             this.ctx.fillText(limitDownPrice.toFixed(2), labelX + labelWidth / 2, limitDownLabelY + labelHeight / 2);
         }
+    };
+
+    // ================================================================
+    // 动态计算 PROT_ADJ — 通达信公式 compute_moving_stop 的 JS 翻译
+    // ================================================================
+
+    // TDX REF: N 周期前的值
+    KlineChart.prototype._tdxRef = function(arr, n) {
+        var out = new Array(arr.length);
+        for (var i = 0; i < arr.length; i++) {
+            out[i] = i >= n ? arr[i - n] : arr[i];
+        }
+        return out;
+    };
+
+    // TDX HHV: N 周期内最高值
+    KlineChart.prototype._tdxHHV = function(arr, n) {
+        var out = new Array(arr.length);
+        for (var i = 0; i < arr.length; i++) {
+            var start = Math.max(0, i - n + 1);
+            var maxVal = -Infinity;
+            for (var j = start; j <= i; j++) {
+                if (arr[j] > maxVal) maxVal = arr[j];
+            }
+            out[i] = maxVal;
+        }
+        return out;
+    };
+
+    // TDX HHVBARS: N 周期内最高值距今的周期数
+    KlineChart.prototype._tdxHHVBARS = function(arr, n) {
+        var out = new Array(arr.length);
+        for (var i = 0; i < arr.length; i++) {
+            var start = Math.max(0, i - n + 1);
+            var maxVal = -Infinity;
+            var maxIdx = i;
+            for (var j = i; j >= start; j--) {
+                if (arr[j] > maxVal) {
+                    maxVal = arr[j];
+                    maxIdx = j;
+                }
+            }
+            out[i] = i - maxIdx;
+        }
+        return out;
+    };
+
+    // TDX SUM: N 周期滚动求和
+    KlineChart.prototype._tdxSum = function(arr, n) {
+        var out = new Array(arr.length);
+        for (var i = 0; i < arr.length; i++) {
+            var start = Math.max(0, i - n + 1);
+            var sum = 0;
+            for (var j = start; j <= i; j++) {
+                sum += arr[j];
+            }
+            out[i] = sum;
+        }
+        return out;
+    };
+
+    KlineChart.prototype._tdxBARSLAST = function(condArr) {
+        var out = new Array(condArr.length);
+        var lastTrue = -1;
+        for (var i = 0; i < condArr.length; i++) {
+            if (condArr[i]) lastTrue = i;
+            out[i] = lastTrue >= 0 ? i - lastTrue : i + 1;
+        }
+        return out;
+    };
+
+    // TDX REF_AT: 动态 REF——每根 bar 按不同偏移量取历史值
+    KlineChart.prototype._tdxRefAt = function(arr, offsets) {
+        var out = new Array(arr.length);
+        for (var i = 0; i < arr.length; i++) {
+            var o = Math.floor(offsets[i]);
+            if (o < 0 || i - o < 0) {
+                out[i] = arr[i];
+            } else {
+                out[i] = arr[i - o];
+            }
+        }
+        return out;
+    };
+
+    // 动态计算移动止盈线（从 candles 的 OHLC 数据）
+    KlineChart.prototype.computeMovingStop = function() {
+        var len = this.candles.length;
+        if (len < 70) return null; // 需要至少60根K线计算MA60
+
+        var L = new Array(len);
+        var H = new Array(len);
+        var C = new Array(len);
+        for (var i = 0; i < len; i++) {
+            L[i] = this.candles[i].low;
+            H[i] = this.candles[i].high;
+            C[i] = this.candles[i].close;
+        }
+
+        // ---- 第一步：基础止盈线 ----
+        // DOWN_PEN := IF(REF(LOW,1)>LOW, REF(LOW,1)-LOW, 0)
+        var refL1 = this._tdxRef(L, 1);
+        var downPen = new Array(len);
+        var pen = new Array(len);
+        for (var i = 0; i < len; i++) {
+            if (refL1[i] > L[i]) {
+                downPen[i] = refL1[i] - L[i];
+                pen[i] = 1;
+            } else {
+                downPen[i] = 0;
+                pen[i] = 0;
+            }
+        }
+
+        // SUM_D_P := SUM(DOWN_PEN,10)
+        var sumDP = this._tdxSum(downPen, 10);
+        // DOWN_NUMB := SUM(PEN,10)
+        var downNumb = this._tdxSum(pen, 10);
+
+        // DN_AVG := SUM_D_P/MAX(DOWN_NUMB,1)
+        var dnAvg = new Array(len);
+        for (var i = 0; i < len; i++) {
+            dnAvg[i] = sumDP[i] / Math.max(downNumb[i], 1);
+        }
+
+        // SHORT_STOP := LOW-2*DN_AVG
+        var shortStop = new Array(len);
+        for (var i = 0; i < len; i++) {
+            shortStop[i] = L[i] - 2 * dnAvg[i];
+        }
+
+        // PROTECTED := MAX(MAX(SHORT_STOP, REF(SHORT_STOP,1)), REF(SHORT_STOP,2))
+        var refSS1 = this._tdxRef(shortStop, 1);
+        var refSS2 = this._tdxRef(shortStop, 2);
+        var protectedArr = new Array(len);
+        for (var i = 0; i < len; i++) {
+            protectedArr[i] = Math.max(shortStop[i], refSS1[i], refSS2[i]);
+        }
+
+        // 让利线_日线 := PROTECTED * 0.99
+        var rangliLine = new Array(len);
+        for (var i = 0; i < len; i++) {
+            rangliLine[i] = protectedArr[i] * 0.99;
+        }
+
+        // ---- 第二步：HHVBARS 峰值锁定 ----
+        // 止盈修正_日线 := IF(HHVBARS(PROTECTED,13)>0, HHV(PROTECTED,20), PROTECTED)
+        var hb13Protected = this._tdxHHVBARS(protectedArr, 13);
+        var hhv20Protected = this._tdxHHV(protectedArr, 20);
+        var stopAdjusted = new Array(len);
+        for (var i = 0; i < len; i++) {
+            stopAdjusted[i] = hb13Protected[i] > 0 ? hhv20Protected[i] : protectedArr[i];
+        }
+
+        // 让利修正_日线 := IF(HHVBARS(让利线,13)>0, HHV(让利线,20), 让利线)
+        var hb13Rangli = this._tdxHHVBARS(rangliLine, 13);
+        var hhv20Rangli = this._tdxHHV(rangliLine, 20);
+        var rangliAdjusted = new Array(len);
+        for (var i = 0; i < len; i++) {
+            rangliAdjusted[i] = hb13Rangli[i] > 0 ? hhv20Rangli[i] : rangliLine[i];
+        }
+
+        // ---- 第三步：旧版PROT_ADJ（状态机：IS_RISING/IS_FLAT/IS_FALLING） ----
+        var refP1 = this._tdxRef(protectedArr, 1);
+        var refP2 = this._tdxRef(protectedArr, 2);
+        var isRising = new Array(len);
+        var isFlat = new Array(len);
+        var isFalling = new Array(len);
+        var spclFlat = new Array(len);
+        for (var ii = 0; ii < len; ii++) {
+            isRising[ii] = protectedArr[ii] > refP1[ii];
+            isFlat[ii] = Math.abs(protectedArr[ii] - refP1[ii]) < 1e-8;
+            isFalling[ii] = protectedArr[ii] < refP1[ii];
+            spclFlat[ii] = isFlat[ii] && (refP1[ii] < refP2[ii]);
+        }
+        var sflatDay = this._tdxBARSLAST(spclFlat);
+        var sflatOffsets = new Array(len);
+        for (var jj = 0; jj < len; jj++) {
+            sflatOffsets[jj] = sflatDay[jj] + 1;
+        }
+        var highestStop = this._tdxRefAt(rangliLine, sflatOffsets);
+
+        var oldProtAdj = new Array(len);
+        for (var kk = 0; kk < len; kk++) {
+            if (isRising[kk]) {
+                oldProtAdj[kk] = rangliLine[kk];
+            } else if (isFlat[kk] || isFalling[kk]) {
+                oldProtAdj[kk] = highestStop[kk];
+            } else {
+                oldProtAdj[kk] = rangliLine[kk];
+            }
+        }
+
+        // 缓存结果
+        this._protAdjCache = { stopAdjusted: stopAdjusted, rangliAdjusted: rangliAdjusted, oldProtAdj: oldProtAdj };
+        return this._protAdjCache;
+    };
+
+    // 绘制让利修正_日线 — 黄色实线
+    KlineChart.prototype.renderProtAdj = function(ctx, visibleStartIndex, visibleEndIndex, candleWidth, offsetX, minPrice, maxPrice, mainChartHeight) {
+        if (!this.protAdjEnabled) return;
+        if (!this.candles || this.candles.length < 70) return;
+
+        // 动态计算（有缓存则复用）
+        if (!this._protAdjCache) {
+            this.computeMovingStop();
+        }
+        if (!this._protAdjCache) return;
+        var vals = this._protAdjCache.rangliAdjusted;
+
+        var padding = 15;
+        var availableHeight = mainChartHeight - padding * 2;
+        var priceRange = maxPrice - minPrice || 1;
+
+        var points = [];
+        for (var i = visibleStartIndex; i <= visibleEndIndex; i++) {
+            if (i < 0 || i >= vals.length) continue;
+            var val = vals[i];
+            if (val === undefined || val === null || val <= 0) continue;
+            var x = offsetX + i * candleWidth + candleWidth / 2;
+            var y = padding + (maxPrice - val) / priceRange * availableHeight;
+            if (y < padding || y > mainChartHeight - padding) continue;
+            points.push({x: x, y: y, val: val});
+        }
+
+        if (points.length < 2) return;
+
+        ctx.save();
+        ctx.strokeStyle = '#FFD700';
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var j = 1; j < points.length; j++) {
+            ctx.lineTo(points[j].x, points[j].y);
+        }
+        ctx.stroke();
+        ctx.restore();
+
+        var lastPt = points[points.length - 1];
+        ctx.save();
+        ctx.fillStyle = '#FFD700';
+        ctx.font = 'bold 11px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('让利修正', lastPt.x + 4, lastPt.y);
+        ctx.font = '10px Arial';
+        ctx.fillText(lastPt.val.toFixed(2), lastPt.x + 4, lastPt.y + 13);
+        ctx.restore();
+    };
+
+    // 绘制止盈修正_日线 — 橙色虚线
+    KlineChart.prototype.renderStopAdj = function(ctx, visibleStartIndex, visibleEndIndex, candleWidth, offsetX, minPrice, maxPrice, mainChartHeight) {
+        if (!this.stopAdjEnabled) return;
+        if (!this.candles || this.candles.length < 70) return;
+
+        if (!this._protAdjCache) {
+            this.computeMovingStop();
+        }
+        if (!this._protAdjCache) return;
+        var vals = this._protAdjCache.stopAdjusted;
+
+        var padding = 15;
+        var availableHeight = mainChartHeight - padding * 2;
+        var priceRange = maxPrice - minPrice || 1;
+
+        var points = [];
+        for (var i = visibleStartIndex; i <= visibleEndIndex; i++) {
+            if (i < 0 || i >= vals.length) continue;
+            var val = vals[i];
+            if (val === undefined || val === null || val <= 0) continue;
+            var x = offsetX + i * candleWidth + candleWidth / 2;
+            var y = padding + (maxPrice - val) / priceRange * availableHeight;
+            if (y < padding || y > mainChartHeight - padding) continue;
+            points.push({x: x, y: y, val: val});
+        }
+
+        if (points.length < 2) return;
+
+        ctx.save();
+        ctx.strokeStyle = '#FF8C00';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.setLineDash([6, 3]);
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var j = 1; j < points.length; j++) {
+            ctx.lineTo(points[j].x, points[j].y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        var lastPt = points[points.length - 1];
+        ctx.save();
+        ctx.fillStyle = '#FF8C00';
+        ctx.font = 'bold 11px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('止盈修正', lastPt.x + 4, lastPt.y - 15);
+        ctx.font = '10px Arial';
+        ctx.fillText(lastPt.val.toFixed(2), lastPt.x + 4, lastPt.y - 2);
+        ctx.restore();
+    };
+
+    // 绘制旧版PROT_ADJ（状态机版）— 青色虚线，用于对比
+    KlineChart.prototype.renderOldProtAdj = function(ctx, visibleStartIndex, visibleEndIndex, candleWidth, offsetX, minPrice, maxPrice, mainChartHeight) {
+        if (!this.oldProtAdjEnabled) return;
+        if (!this.candles || this.candles.length < 70) return;
+
+        if (!this._protAdjCache) {
+            this.computeMovingStop();
+        }
+        if (!this._protAdjCache) return;
+        var vals = this._protAdjCache.oldProtAdj;
+
+        var padding = 15;
+        var availableHeight = mainChartHeight - padding * 2;
+        var priceRange = maxPrice - minPrice || 1;
+
+        var points = [];
+        for (var i = visibleStartIndex; i <= visibleEndIndex; i++) {
+            if (i < 0 || i >= vals.length) continue;
+            var val = vals[i];
+            if (val === undefined || val === null || val <= 0) continue;
+            var x = offsetX + i * candleWidth + candleWidth / 2;
+            var y = padding + (maxPrice - val) / priceRange * availableHeight;
+            if (y < padding || y > mainChartHeight - padding) continue;
+            points.push({x: x, y: y, val: val});
+        }
+
+        if (points.length < 2) return;
+
+        ctx.save();
+        ctx.strokeStyle = '#00E5FF';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 4]);
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (var j = 1; j < points.length; j++) {
+            ctx.lineTo(points[j].x, points[j].y);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+
+        var lastPt = points[points.length - 1];
+        ctx.save();
+        ctx.fillStyle = '#00E5FF';
+        ctx.font = 'bold 11px Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('旧版PROT_ADJ', lastPt.x + 4, lastPt.y);
+        ctx.font = '10px Arial';
+        ctx.fillText(lastPt.val.toFixed(2), lastPt.x + 4, lastPt.y + 13);
+        ctx.restore();
+    };
+
+    // 清除 PROT_ADJ 缓存（切换股票时调用）
+    KlineChart.prototype.clearProtAdjCache = function() {
+        this._protAdjCache = null;
     };
 
     // 绘制线条

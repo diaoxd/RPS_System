@@ -1,0 +1,5 @@
+- [策略类必须加汉字注释](feedback_strategy_comments.md) — 每个策略类 class 前加 # 买入：xxx ｜ 卖出：xxx
+- Python代码必须用面向对象方式编写（类、继承、封装）
+- 所有测试案例放在 test/ 目录下
+- 每个 test case 必须用汉字注释说明测试的是什么策略
+- 测试案例里必须有 main 函数，方便找入口

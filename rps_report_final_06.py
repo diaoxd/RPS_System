@@ -503,6 +503,8 @@ class 板块Rps分析服务:
             return pd.DataFrame()
 
         rps_cols = [c for c in ("RPS120", "RPS60", "RPS20", "RPS5") if c in merged_df.columns]
+        # ZTS（涨停家数）跟随 RPS 列一并提取，前端可选展示
+        extra_info_cols = [c for c in ("ZTS",) if c in merged_df.columns]
         if not rps_cols:
             return pd.DataFrame()
 
@@ -532,6 +534,9 @@ class 板块Rps分析服务:
             for col in rps_cols:
                 v = row[col] if col in row.index else None
                 item[col] = None if pd.isna(v) else round(float(v), 1)
+            for col in extra_info_cols:
+                v = row[col] if col in row.index else None
+                item[col] = None if pd.isna(v) else int(v)
 
             if any(item.get(col) is not None for col in rps_cols):
                 rows.append(item)
@@ -642,6 +647,8 @@ class 板块Rps分析服务:
                 name_to_code[str(r["名称"])] = self.normalize_code(r.get("代码", ""))
 
         block_avg_raw = defaultdict(dict)
+        block_zts_raw = defaultdict(dict)   # 涨停家数（每板块每日）
+        has_zts_col = "ZTS" in df_all.columns
         block_type = {}
         for n in set().union(*pool_blocks.values()):
             sub = df_all[df_all["名称"] == n].set_index("日期")
@@ -653,14 +660,20 @@ class 板块Rps分析服务:
                     row = sub.loc[d]
                     avg = (row["RPS5"] + row["RPS20"] + row["RPS60"] + row["RPS120"]) / 4.0
                     block_avg_raw[n][ds] = round(avg, 1)
+                    if has_zts_col:
+                        zts_v = row.get("ZTS")
+                        block_zts_raw[n][ds] = int(zts_v) if (pd.notna(zts_v) and zts_v is not None) else 0
                 else:
                     block_avg_raw[n][ds] = None
+                    if has_zts_col:
+                        block_zts_raw[n][ds] = 0
 
         blocks_by_tag = {}
         for tag, names in pool_blocks.items():
             blocks = []
             for n in names:
                 avg_data = {}
+                zts_data = {} if has_zts_col else None
                 for d in all_dates:
                     ds = d.strftime("%Y-%m-%d")
                     belongs = (
@@ -669,14 +682,17 @@ class 板块Rps分析服务:
                         and n in pool_members_by_date[d][tag]
                     )
                     avg_data[ds] = block_avg_raw[n][ds] if belongs else None
-                blocks.append(
-                    {
-                        "name": n,
-                        "type": block_type.get(n, ""),
-                        "board_code": name_to_code.get(n, ""),
-                        "avgData": avg_data,
-                    }
-                )
+                    if has_zts_col:
+                        zts_data[ds] = block_zts_raw[n][ds] if belongs else 0
+                block_obj = {
+                    "name": n,
+                    "type": block_type.get(n, ""),
+                    "board_code": name_to_code.get(n, ""),
+                    "avgData": avg_data,
+                }
+                if has_zts_col:
+                    block_obj["ztsData"] = zts_data
+                blocks.append(block_obj)
             blocks_by_tag[tag] = blocks
 
         latest_date = all_dates[-1]
@@ -742,6 +758,7 @@ class 板块Rps分析服务:
                         "type": r["类型"],
                         "avg": round(float(r["avg"]), 1),
                         "board_code": self.normalize_code(r["代码"]) if "代码" in one.columns else "",
+                        **({"zts": int(r["ZTS"])} if "ZTS" in one.columns and pd.notna(r.get("ZTS")) else {}),
                     }
                     for _, r in one.iterrows()
                 ]
@@ -813,6 +830,7 @@ class 板块Rps分析服务:
                 "rps60": _pick_col("RPS60"),
                 "rps120": _pick_col("RPS120"),
                 "rps250": _pick_col("RPS250"),
+                "zts": _pick_col("ZTS"),
             }
         )
 
@@ -1110,17 +1128,22 @@ BEGIN
         rps60 FLOAT NULL,
         rps120 FLOAT NULL,
         rps250 FLOAT NULL,
+        zts INT NULL,
         created_at DATETIME NOT NULL DEFAULT(GETDATE())
     );
     CREATE INDEX IX_{self.table_name}_date_code ON dbo.{self.table_name}(trade_date, board_code);
+END
+ELSE IF COL_LENGTH(N'dbo.{self.table_name}', N'zts') IS NULL
+BEGIN
+    ALTER TABLE dbo.{self.table_name} ADD zts INT NULL;
 END
 """
 
         delete_sql = f"DELETE FROM dbo.{self.table_name} WHERE trade_date >= ? AND trade_date <= ?"
         insert_sql = f"""
 INSERT INTO dbo.{self.table_name}
-(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, zts, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
 
         min_d = df["trade_date"].min()
@@ -1139,6 +1162,16 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 return None
             return fv
 
+        def _safe_zts(v):
+            if v is None or (isinstance(v, float) and math.isnan(v)):
+                return None
+            if pd.isna(v):
+                return None
+            try:
+                return int(float(v))
+            except Exception:
+                return None
+
         rows = []
         now_ts = datetime.now()
         for _, r in df.iterrows():
@@ -1155,6 +1188,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     _safe_num(r["rps60"]),
                     _safe_num(r["rps120"]),
                     _safe_num(r["rps250"]),
+                    _safe_zts(r["zts"]) if "zts" in df.columns else None,
                     now_ts,
                 )
             )
@@ -1193,9 +1227,14 @@ BEGIN
         rps60 FLOAT NULL,
         rps120 FLOAT NULL,
         rps250 FLOAT NULL,
+        zts INT NULL,
         created_at DATETIME NOT NULL DEFAULT(GETDATE())
     );
     CREATE INDEX IX_{self.table_name}_date_code ON dbo.{self.table_name}(trade_date, board_code);
+END
+ELSE IF COL_LENGTH(N'dbo.{self.table_name}', N'zts') IS NULL
+BEGIN
+    ALTER TABLE dbo.{self.table_name} ADD zts INT NULL;
 END
 """
         create_tmp_sql = """
@@ -1212,20 +1251,21 @@ CREATE TABLE #tmp_board_rps_inc (
     rps60 FLOAT NULL,
     rps120 FLOAT NULL,
     rps250 FLOAT NULL,
+    zts INT NULL,
     created_at DATETIME NOT NULL
 );
 """
         insert_tmp_sql = """
 INSERT INTO #tmp_board_rps_inc
-(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, zts, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """
         insert_new_sql = f"""
 INSERT INTO dbo.{self.table_name}
-(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, created_at)
+(trade_date, board_code, board_name, board_group, board_type, rps5, rps10, rps20, rps60, rps120, rps250, zts, created_at)
 SELECT
     s.trade_date, s.board_code, s.board_name, s.board_group, s.board_type,
-    s.rps5, s.rps10, s.rps20, s.rps60, s.rps120, s.rps250, s.created_at
+    s.rps5, s.rps10, s.rps20, s.rps60, s.rps120, s.rps250, s.zts, s.created_at
 FROM #tmp_board_rps_inc s
 WHERE NOT EXISTS (
     SELECT 1
@@ -1292,6 +1332,16 @@ WHERE NOT EXISTS (
                 return None
             return fv
 
+        def _safe_zts(v):
+            if v is None or (isinstance(v, float) and math.isnan(v)):
+                return None
+            if pd.isna(v):
+                return None
+            try:
+                return int(float(v))
+            except Exception:
+                return None
+
         rows = []
         now_ts = datetime.now()
         for _, r in work.iterrows():
@@ -1308,6 +1358,7 @@ WHERE NOT EXISTS (
                     _safe_num(r["rps60"]),
                     _safe_num(r["rps120"]),
                     _safe_num(r["rps250"]),
+                    _safe_zts(r["zts"]) if "zts" in work.columns else None,
                     now_ts,
                 )
             )
@@ -2316,6 +2367,22 @@ class 多周期Rps报告页面:
     .core-title {{ color: #c0392b; }} .trend-title {{ color: #e67e22; }} .new-title {{ color: #27ae60; }}
     .rank-col {{ background-color: #f0f0f0; font-weight: bold; }}
     .type-industry {{ color: #000000; }} .type-concept {{ color: #0066cc; }}
+    /* 涨停家数徽标：小号圆角标记，颜色按热度分级 */
+    .zt-badge {{
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      min-width: 14px;
+      text-align: center;
+      border-radius: 7px;
+      padding: 0 4px;
+      margin-left: 3px;
+      line-height: 15px;
+      vertical-align: middle;
+    }}
+    .zt-hot  {{ background: #ffebee; color: #c62828; }}   /* ≥7 家 */
+    .zt-warm {{ background: #fff3e0; color: #e65100; }}   /* 4-6 家 */
+    .zt-mild {{ background: #f5f5f5; color: #757575; }}   /* 1-3 家 */
     .pool-info {{ margin-top: 12px; padding: 10px; background: #ecf0f1; border-radius: 6px; font-size: 12px; }}
     .pool-list {{ max-height: 86px; overflow-y: auto; margin-bottom: 6px; }}
     .change-info {{ font-size: 12px; margin-top: 4px; padding-top: 5px; border-top: 1px dashed #aaa; }}
@@ -2669,7 +2736,7 @@ class 多周期Rps报告页面:
     try {{
       const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : '';
       if (proto === 'file:') {{
-        setSectorGridMsg('无法请求接口：当前为本地文件打开。请通过本机 Web 访问，例如 <code>http://127.0.0.1:5001/report</code>（端口以实际为准），勿用资源管理器双击 HTML。');
+        setSectorGridMsg('无法请求接口：当前为本地文件打开。请通过本机 Web 访问，例如 <code>http://127.0.0.1:5002/report</code>（端口以实际为准），勿用资源管理器双击 HTML。');
         finalizeSectorPanel(anchorEl);
         return;
       }}
@@ -2778,11 +2845,14 @@ class 多周期Rps报告页面:
       const arr = [];
       if (isTop20) {{
         const topArr = (cur.top20ByDate && cur.top20ByDate[date]) ? cur.top20ByDate[date] : [];
-        topArr.forEach(x => arr.push({{name:x.name, type:x.type, avg:x.avg, chartFile:x.chartFile, board_code:x.board_code||''}}));
+        topArr.forEach(x => arr.push({{name:x.name, type:x.type, avg:x.avg, zts:x.zts||0, chartFile:x.chartFile, board_code:x.board_code||''}}));
       }} else {{
         blocks.forEach(b => {{
           const avg = b.avgData[date];
-          if (avg !== null) arr.push({{name:b.name, type:b.type, avg:avg, chartFile:b.chartFile, board_code:b.board_code||''}});
+          if (avg !== null) {{
+            const zts = (b.ztsData && b.ztsData[date] != null) ? b.ztsData[date] : 0;
+            arr.push({{name:b.name, type:b.type, avg:avg, zts:zts, chartFile:b.chartFile, board_code:b.board_code||''}});
+          }}
         }});
         arr.sort((a,b)=>b.avg-a.avg);
       }}
@@ -2807,7 +2877,13 @@ class 多周期Rps报告页面:
           const tc = b.type === '行业' ? 'type-industry' : 'type-concept';
           const text = `${{b.name}} (${{b.avg.toFixed(1)}})`;
           const bc = (b.board_code || '').replace(/"/g, '&quot;');
-          cells += `<td><span class="name-cell ${{tc}}" data-name="${{b.name}}" data-board-code="${{bc}}" data-trade-date="${{d}}">${{text}}</span></td>`;
+          // 涨停家数徽标：按热度分级着色
+          let ztHtml = '';
+          const ztVal = b.zts || 0;
+          if (ztVal >= 7) ztHtml = `<b class="zt-badge zt-hot">${{ztVal}}</b>`;
+          else if (ztVal >= 4) ztHtml = `<b class="zt-badge zt-warm">${{ztVal}}</b>`;
+          else if (ztVal >= 1) ztHtml = `<b class="zt-badge zt-mild">${{ztVal}}</b>`;
+          cells += `<td><span class="name-cell ${{tc}}" data-name="${{b.name}}" data-board-code="${{bc}}" data-trade-date="${{d}}">${{text}}${{ztHtml}}</span></td>`;
         }} else cells += '<td></td>';
       }});
       rows += `<tr>${{cells}}</tr>`;

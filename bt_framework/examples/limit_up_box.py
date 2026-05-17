@@ -25,14 +25,29 @@ def round_float(num: float, decimal_places: int = 2) -> float:
     return round(num * factor) / factor
 
 
-def is_limit_up(high: float, close: float, prev_close: float) -> bool:
+def _is_relaxed_stock(code: str) -> bool:
+    """3xx创业板/68x科创板/9xx北交所 — 实际涨跌幅>10%，需放宽阈值"""
+    if code is None:
+        return False
+    return code.startswith(("3", "68", "9"))
+
+
+def is_limit_up(high: float, close: float, prev_close: float, code: str = None) -> bool:
     """
-    判断是否为涨停或炸板。
-    zt: 收盘价 >= 前收盘价 x 1.1（精确到2位小数）
-    zb: 收盘价 < 涨停价，但最高价 >= 涨停价（炸板）
+    判断是否为涨停或炸板（10%涨幅阈值）。
+
+    标准股票（00x/60x，10%涨跌停）：
+      zt: 收盘价 >= 前收盘价 x 1.1
+      zb: 最高价 >= 涨停价 但收盘未封住（炸板）
+
+    放宽股票（3xx创业板20%/68x科创板20%/9xx北交所30%）：
+      仅按收盘涨幅>=10%判断，不存在"炸板"概念（10%不是它们的实际板）。
     """
-    zt = close >= round_float(prev_close * 1.1, 2)
-    zb = (close < high) and (high >= round_float(prev_close * 1.1, 2))
+    threshold = round_float(prev_close * 1.1, 2)
+    zt = close >= threshold
+    if _is_relaxed_stock(code):
+        return zt  # 放宽股票：只看收盘涨>=10%，不判炸板
+    zb = (close < high) and (high >= threshold)
     return zt or zb
 
 
@@ -41,7 +56,7 @@ def has_gap(open_price: float, prev_close: float) -> bool:
     return open_price > prev_close * 1.001
 
 
-def find_bottom(high_arr, close_arr, low_arr, search_end_idx: int) -> int:
+def find_bottom(high_arr, close_arr, low_arr, search_end_idx: int, code: str = None) -> int:
     """
     从 search_end_idx-1 向左扫描，寻找孤立涨停底部。
     条件：当前K线是涨停/炸板，且前1~4天都不是涨停/炸板。
@@ -49,6 +64,7 @@ def find_bottom(high_arr, close_arr, low_arr, search_end_idx: int) -> int:
     参数:
         search_end_idx: 搜索终点（不含），从这个位置开始向左扫描。
                         传入 len(data) 表示从数据末尾扫描。
+        code: 股票代码（6位），用于分板块判别阈值
 
     返回: 底部索引（0-based），未找到返回 -1
     """
@@ -56,10 +72,10 @@ def find_bottom(high_arr, close_arr, low_arr, search_end_idx: int) -> int:
         return -1
 
     for i in range(search_end_idx - 1, 3, -1):
-        if is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1]):
+        if is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1], code):
             valid = True
             for j in range(1, 5):
-                if is_limit_up(high_arr[i - j], close_arr[i - j], close_arr[i - j - 1]):
+                if is_limit_up(high_arr[i - j], close_arr[i - j], close_arr[i - j - 1], code):
                     valid = False
                     break
             if valid:
@@ -68,7 +84,7 @@ def find_bottom(high_arr, close_arr, low_arr, search_end_idx: int) -> int:
 
 
 def find_top(high_arr, close_arr, low_arr, bottom_idx: int,
-             search_end_idx: int = None) -> int:
+             search_end_idx: int = None, code: str = None) -> int:
     """
     从底部向右寻找箱体顶部。
     停止条件：
@@ -79,6 +95,7 @@ def find_top(high_arr, close_arr, low_arr, bottom_idx: int,
     参数:
         search_end_idx: 搜索上限（不含），顶部不能超过此索引。
                         传入 None 则搜索到数据末尾。
+        code: 股票代码（6位），用于分板块判别阈值
 
     返回: 顶部索引（0-based），-1 表示失效
     """
@@ -96,7 +113,7 @@ def find_top(high_arr, close_arr, low_arr, bottom_idx: int,
     last_limit_up_idx = bottom_idx
 
     for i in range(bottom_idx + 1, max_idx):
-        if is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1]):
+        if is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1], code):
             limit_up_count += 1
             last_limit_up_idx = i
 
@@ -119,7 +136,7 @@ def find_top(high_arr, close_arr, low_arr, bottom_idx: int,
 
 
 def find_min_bottom(bottom_idx: int, top_idx: int,
-                    close_arr, high_arr, low_arr) -> int:
+                    close_arr, high_arr, low_arr, code: str = None) -> int:
     """
     在 [bottom_idx, top_idx] 区间内，找到涨停K线中最低价最小的索引。
     这修正了原始底部可能不是真正最低点的问题。
@@ -127,13 +144,13 @@ def find_min_bottom(bottom_idx: int, top_idx: int,
     tmp_low_idx = bottom_idx
     for i in range(bottom_idx + 1, top_idx + 1):
         if (low_arr[i] <= low_arr[tmp_low_idx]
-                and is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1])):
+                and is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1], code)):
             tmp_low_idx = i
     return tmp_low_idx
 
 
 def find_max_high_top(bottom_idx: int, top_idx: int,
-                      close_arr, high_arr, low_arr) -> int:
+                      close_arr, high_arr, low_arr, code: str = None) -> int:
     """
     在 [bottom_idx, top_idx] 区间内，找到涨停K线中最高价最大的索引。
     这修正了原始顶部可能不是真正最高点的问题。
@@ -141,7 +158,7 @@ def find_max_high_top(bottom_idx: int, top_idx: int,
     tmp_high_idx = bottom_idx
     for i in range(bottom_idx + 1, top_idx + 1):
         if (high_arr[i] >= high_arr[tmp_high_idx]
-                and is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1])):
+                and is_limit_up(high_arr[i], close_arr[i], close_arr[i - 1], code)):
             tmp_high_idx = i
     return tmp_high_idx
 
@@ -184,7 +201,8 @@ def sort_boxes_by_size(bottom_arr, top_arr, n,
 
 def find_models(high_arr, close_arr, low_arr,
                 max_search_days: int = 120,
-                search_end_idx: int = None):
+                search_end_idx: int = None,
+                code: str = None):
     """
     主函数：寻找所有涨停箱体模型，返回按大小排序的结果。
 
@@ -196,6 +214,7 @@ def find_models(high_arr, close_arr, low_arr,
         search_end_idx: 搜索终点索引（不含），从该位置向左扫描。
                         None = 数据末尾（适用于展示场景）
                         传入具体索引 = 从该位置截断（适用于回测场景，在买入日T查找）
+        code: 股票代码（6位），用于分板块判别阈值
 
     返回: list of dict, 按箱体大小降序排列
         [{"bottom_idx": int, "top_idx": int, "box_size": float,
@@ -215,14 +234,14 @@ def find_models(high_arr, close_arr, low_arr,
 
     # 第一步：搜索所有底部和顶部配对（向前最多120天）
     while current_idx >= 0 and search_count < max_search_days and i < 60:
-        bottom_idx = find_bottom(high_arr, close_arr, low_arr, current_idx)
+        bottom_idx = find_bottom(high_arr, close_arr, low_arr, current_idx, code)
         bott_arr[i] = bottom_idx
 
         if bottom_idx == -1:
             break
 
         # top 也不能超过 end_idx（对于回测场景，不能看到未来数据）
-        top_idx = find_top(high_arr, close_arr, low_arr, bottom_idx, search_end_idx)
+        top_idx = find_top(high_arr, close_arr, low_arr, bottom_idx, search_end_idx, code)
         top_arr[i] = top_idx
         i += 1
 
@@ -239,9 +258,9 @@ def find_models(high_arr, close_arr, low_arr,
             break
 
         real_bottom = find_min_bottom(bott_arr[ii], top_arr[ii],
-                                      close_arr, high_arr, low_arr)
+                                      close_arr, high_arr, low_arr, code)
         real_top = find_max_high_top(bott_arr[ii], top_arr[ii],
-                                     close_arr, high_arr, low_arr)
+                                     close_arr, high_arr, low_arr, code)
 
         real_bott_arr[ii] = real_bottom
         real_top_arr[ii] = real_top
@@ -276,23 +295,25 @@ def find_models(high_arr, close_arr, low_arr,
 
 def find_largest_box(high_arr, close_arr, low_arr,
                      max_search_days: int = 120,
-                     search_end_idx: int = None):
+                     search_end_idx: int = None,
+                     code: str = None):
     """
     便捷函数：找到最大的涨停箱体模型。
 
     参数:
         search_end_idx: 搜索终点索引，None = 数据末尾
+        code: 股票代码（6位），用于分板块判别阈值
 
     返回: dict 或 None
     """
-    models = find_models(high_arr, close_arr, low_arr, max_search_days, search_end_idx)
+    models = find_models(high_arr, close_arr, low_arr, max_search_days, search_end_idx, code)
     if models:
         return models[0]
     return None
 
 
 def find_box_for_df(df: pd.DataFrame, max_search_days: int = 120,
-                    search_end_idx: int = None):
+                    search_end_idx: int = None, code: str = None):
     """
     从 DataFrame 中查找涨停箱体。
 
@@ -300,6 +321,7 @@ def find_box_for_df(df: pd.DataFrame, max_search_days: int = 120,
         df: 包含 high/High, close/Close, low/Low 列的 DataFrame，按日期升序排列
         max_search_days: 最大搜索天数
         search_end_idx: 搜索终点索引，None = 数据末尾
+        code: 股票代码（6位），用于分板块判别阈值
 
     返回: dict 或 None
     """
@@ -309,7 +331,7 @@ def find_box_for_df(df: pd.DataFrame, max_search_days: int = 120,
     high_arr = df[col_map["high"]].values
     close_arr = df[col_map["close"]].values
     low_arr = df[col_map["low"]].values
-    return find_largest_box(high_arr, close_arr, low_arr, max_search_days, search_end_idx)
+    return find_largest_box(high_arr, close_arr, low_arr, max_search_days, search_end_idx, code)
 
 
 def is_price_in_box(price: float, box: dict) -> bool:
@@ -332,15 +354,30 @@ def _find_break_date(close_arr, top_idx, bottom_price, top_price):
     return n - 1
 
 
-def compute_boxes_for_df(df, max_search_days=150):
+def _date_str(idx, dates):
+    """将索引转为日期字符串 YYYY-MM-DD"""
+    d = dates[idx]
+    return str(d.date()) if hasattr(d, "date") else str(d)[:10]
+
+
+def compute_boxes_for_df(df, max_search_days=None, code=None):
     """
     从 DataFrame 计算所有涨停箱体，返回供前端使用的完整 dict。
 
     参数:
-        df: 包含 high/High, close/Close, low/Low 列的 DataFrame，按日期升序排列，日期索引
-        max_search_days: 最大搜索天数
+        df: 包含 high/High, close/Close, low/Low, open/Open 列的 DataFrame，按日期升序排列，日期索引
+        max_search_days: 最大搜索天数，None=全量扫描（全部历史）
+        code: 股票代码（6位），用于分板块判别阈值（3xx/68x/9xx用宽松10%阈值）
 
     返回: {"boxes": [...], "largest_idx": int, "second_largest_idx": int, "third_largest_idx": int} 或 None
+
+    每个 box 包含：
+        - bottom_date, top_date, break_date
+        - bottom_price, bottom_price_time  (严格底价+日期)
+        - top_price, top_price_time        (顶价+日期)
+        - box_size
+        - bottom_idx, top_idx, break_idx
+        - limit_up_candles: [{date, open, high, low, close, is_zhaban}, ...]
     """
     col_map = {}
     for col in df.columns:
@@ -348,34 +385,66 @@ def compute_boxes_for_df(df, max_search_days=150):
     high_arr = df[col_map["high"]].values
     close_arr = df[col_map["close"]].values
     low_arr = df[col_map["low"]].values
+    open_arr = df[col_map["open"]].values
 
-    models = find_models(high_arr, close_arr, low_arr, max_search_days=max_search_days)
+    if max_search_days is None:
+        max_search_days = len(close_arr)
+
+    models = find_models(high_arr, close_arr, low_arr, max_search_days=max_search_days, code=code)
     if not models:
         return None
 
     dates = df.index
     boxes = []
     for m in models:
-        bottom_date = (str(dates[m["bottom_idx"]].date())
-                       if hasattr(dates[m["bottom_idx"]], "date")
-                       else str(dates[m["bottom_idx"]])[:10])
-        top_date = (str(dates[m["top_idx"]].date())
-                    if hasattr(dates[m["top_idx"]], "date")
-                    else str(dates[m["top_idx"]])[:10])
-        break_idx = _find_break_date(close_arr, m["top_idx"], m["bottom_price"], m["top_price"])
-        break_date = (str(dates[break_idx].date())
-                      if hasattr(dates[break_idx], "date")
-                      else str(dates[break_idx])[:10])
+        bi = int(m["bottom_idx"])
+        ti = int(m["top_idx"])
+
+        bottom_date = _date_str(bi, dates)
+        top_date = _date_str(ti, dates)
+
+        # 底部价格时间：min(low[bi], close[bi-1])
+        prev_close = close_arr[bi - 1]
+        low_at_bi = low_arr[bi]
+        if low_at_bi <= prev_close:
+            bottom_price_time = _date_str(bi, dates)
+        else:
+            bottom_price_time = _date_str(bi - 1, dates)
+
+        # 顶部价格时间：high[ti]
+        top_price_time = _date_str(ti, dates)
+
+        # 箱体内所有涨停/炸板K线明细
+        limit_up_candles = []
+        for ci in range(bi, ti + 1):
+            if is_limit_up(high_arr[ci], close_arr[ci], close_arr[ci - 1], code):
+                threshold = round_float(close_arr[ci - 1] * 1.1, 2)
+                is_zhaban = bool((close_arr[ci] < threshold) and (high_arr[ci] >= threshold))
+                limit_up_candles.append({
+                    "date": _date_str(ci, dates),
+                    "open": float(round(float(open_arr[ci]), 2)),
+                    "high": float(round(float(high_arr[ci]), 2)),
+                    "low": float(round(float(low_arr[ci]), 2)),
+                    "close": float(round(float(close_arr[ci]), 2)),
+                    "is_zhaban": is_zhaban,
+                })
+
+        break_idx = _find_break_date(close_arr, ti, m["bottom_price"], m["top_price"])
+        break_date = _date_str(break_idx, dates)
+
         boxes.append({
             "bottom_date": bottom_date,
             "top_date": top_date,
             "break_date": break_date,
             "bottom_price": m["bottom_price"],
+            "bottom_price_time": bottom_price_time,
             "top_price": m["top_price"],
+            "top_price_time": top_price_time,
             "box_size": m["box_size"],
-            "bottom_idx": int(m["bottom_idx"]),
-            "top_idx": int(m["top_idx"]),
+            "bottom_idx": bi,
+            "top_idx": ti,
             "break_idx": int(break_idx),
+            "limit_up_candles": limit_up_candles,
         })
 
     n = len(boxes)

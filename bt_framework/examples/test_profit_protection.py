@@ -7,7 +7,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 
 from bt_framework.engine import BacktestEngine
 from bt_framework.data_loader import load_all_stock_data
-from bt_framework.examples.f1f2f3_strategy import F1F2F3Strategy
+from bt_framework.examples.strategies.f1f2f3_strategy import F1F2F3Strategy
 
 TDX_DIR = r"C:\tool\Tdx MPV V1.24++\T0002\export\1day"
 

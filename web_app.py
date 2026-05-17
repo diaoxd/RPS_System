@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import os
 import re
 import sys
@@ -9,6 +10,7 @@ from datetime import datetime, date, timedelta
 from urllib.parse import quote
 
 from flask import Flask, make_response, send_from_directory, Response, jsonify, request
+import redis as _redis_lib
 
 from project_config import load_project_config, get_cfg
 from rps import constants as C
@@ -404,6 +406,14 @@ def trigger_report_generation_if_needed():
 
 
 app = Flask(__name__, static_folder=CHARTS_FOLDER)
+
+
+@app.after_request
+def _add_cors_headers(response):
+    response.headers.setdefault("Access-Control-Allow-Origin", "*")
+    response.headers.setdefault("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+    response.headers.setdefault("Access-Control-Allow-Headers", "Content-Type")
+    return response
 
 
 @app.route("/health")
@@ -1061,6 +1071,45 @@ def api_report_v01_data():
         return jsonify({"ok": False, "error": str(e)[:1200], "cached": False})
 
 
+@app.route("/api/report/v01/rank-stats", methods=["GET"])
+def api_report_v01_rank_stats():
+    """板块排名统计：统计区间内各板块进入指定池的次数。"""
+    try:
+        from datetime import datetime as _dt
+
+        from RPS_FINAL_06.config import RpsFinal06Config
+        import rps_report_final_07 as r7
+
+        raw_s = (request.args.get("start") or "").strip()
+        raw_e = (request.args.get("end") or "").strip()
+        board = (request.args.get("board") or "industry").strip()
+        pool = (request.args.get("pool") or "core").strip()
+
+        if not raw_s or not raw_e:
+            return jsonify({"ok": False, "error": "缺少 start / end（YYYY-MM-DD）"})
+
+        try:
+            start_d = _dt.strptime(raw_s[:10], "%Y-%m-%d").date()
+            end_d = _dt.strptime(raw_e[:10], "%Y-%m-%d").date()
+        except Exception:
+            return jsonify({"ok": False, "error": "日期须为 YYYY-MM-DD"})
+
+        if start_d > end_d:
+            return jsonify({"ok": False, "error": "start 不能晚于 end"})
+
+        day_span = (end_d - start_d).days + 1
+        if day_span < 3:
+            return jsonify({"ok": False, "error": "最少需要3天"})
+        if day_span > 100:
+            return jsonify({"ok": False, "error": "最多支持100天"})
+
+        cfg = RpsFinal06Config()
+        rows = r7.build_core_rank_stats(cfg, start_d, end_d, board, pool)
+        return jsonify({"ok": True, "rows": rows, "start": raw_s[:10], "end": raw_e[:10], "board": board, "pool": pool, "total_days": day_span})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:800]})
+
+
 @app.route("/")
 def index():
     cfg = load_project_config()
@@ -1246,9 +1295,277 @@ def index():
     return Response(html_template, mimetype="text/html")
 
 
+# ── Redis 连接（懒加载） ──
+_redis_client = None
+
+def _get_redis():
+    global _redis_client
+    if _redis_client is None:
+        _redis_client = _redis_lib.Redis(host="127.0.0.1", port=6379, db=0, decode_responses=True)
+    return _redis_client
+
+
+# ── SQL Server 连接（懒加载） ──
+_db_helper = None
+
+
+def _get_db_helper():
+    """懒加载 SQL Server DBHelper（从 project_config.json 读取连接信息）"""
+    global _db_helper
+    if _db_helper is None:
+        from SqlServerUtil import DBHelper
+        cfg = load_project_config()
+        sql_cfg = cfg.get("sqlserver", {})
+        _db_helper = DBHelper(
+            db_host=sql_cfg.get("host", "127.0.0.1"),
+            db_name=sql_cfg.get("database", "tdx"),
+            db_user=sql_cfg.get("user", "sa"),
+            db_password=sql_cfg.get("password", ""),
+        )
+    return _db_helper
+
+
+def _ensure_limit_up_boxes_table():
+    """确保 limit_up_boxes 表存在（不存在则创建）"""
+    db = _get_db_helper()
+    create_sql = """
+    IF NOT EXISTS (SELECT * FROM sys.objects WHERE object_id = OBJECT_ID(N'[dbo].[limit_up_boxes]') AND type in (N'U'))
+    BEGIN
+        CREATE TABLE [dbo].[limit_up_boxes] (
+            [id]                INT IDENTITY(1,1) PRIMARY KEY,
+            [stock_code]        VARCHAR(6) NOT NULL,
+            [bottom_date]       DATE NOT NULL,
+            [top_date]          DATE NOT NULL,
+            [break_date]        DATE,
+            [bottom_price]      DECIMAL(10,3) NOT NULL,
+            [bottom_price_time] DATE NOT NULL,
+            [top_price]         DECIMAL(10,3) NOT NULL,
+            [top_price_time]    DATE NOT NULL,
+            [box_size]          DECIMAL(8,2) NOT NULL,
+            [candles_json]      NVARCHAR(MAX),
+            [created_at]        DATETIME DEFAULT GETDATE(),
+            [updated_at]        DATETIME DEFAULT GETDATE()
+        );
+        CREATE INDEX [IX_limit_up_boxes_code] ON [dbo].[limit_up_boxes]([stock_code]);
+        CREATE INDEX [IX_limit_up_boxes_dates] ON [dbo].[limit_up_boxes]([stock_code], [bottom_date], [top_date]);
+    END
+    """
+    db.exec_sql(create_sql)
+
+
+def _sql_get_boxes(code6: str):
+    """从 SQL Server 读取指定股票的箱体数据，返回与 compute_boxes_for_df 一致的 dict 或 None"""
+    try:
+        db = _get_db_helper()
+        rows = db.read_data(
+            f"SELECT stock_code, bottom_date, top_date, break_date, bottom_price, "
+            f"bottom_price_time, top_price, top_price_time, box_size, candles_json "
+            f"FROM [dbo].[limit_up_boxes] WHERE stock_code = '{code6}' "
+            f"ORDER BY box_size DESC"
+        )
+        if rows is None or len(rows) == 0:
+            return None
+
+        boxes = []
+        for _, row in rows.iterrows():
+            candles = []
+            if row["candles_json"] and isinstance(row["candles_json"], str):
+                try:
+                    candles = json.loads(row["candles_json"])
+                except Exception:
+                    pass
+
+            boxes.append({
+                "bottom_date": str(row["bottom_date"])[:10] if hasattr(row["bottom_date"], "strftime") else str(row["bottom_date"])[:10],
+                "top_date": str(row["top_date"])[:10] if hasattr(row["top_date"], "strftime") else str(row["top_date"])[:10],
+                "break_date": str(row["break_date"])[:10] if row["break_date"] and hasattr(row["break_date"], "strftime") else (str(row["break_date"])[:10] if row["break_date"] else None),
+                "bottom_price": float(row["bottom_price"]),
+                "bottom_price_time": str(row["bottom_price_time"])[:10] if hasattr(row["bottom_price_time"], "strftime") else str(row["bottom_price_time"])[:10],
+                "top_price": float(row["top_price"]),
+                "top_price_time": str(row["top_price_time"])[:10] if hasattr(row["top_price_time"], "strftime") else str(row["top_price_time"])[:10],
+                "box_size": float(row["box_size"]),
+                "bottom_idx": 0,
+                "top_idx": 0,
+                "break_idx": 0,
+                "limit_up_candles": candles,
+            })
+
+        n = len(boxes)
+        sorted_by_size = sorted(range(n), key=lambda i: boxes[i]["box_size"], reverse=True)
+        idx1 = sorted_by_size[0]
+        idx2 = sorted_by_size[1] if n >= 2 else idx1
+        idx3 = sorted_by_size[2] if n >= 3 else idx2
+
+        return {"boxes": boxes, "largest_idx": idx1, "second_largest_idx": idx2, "third_largest_idx": idx3}
+    except Exception as e:
+        print(f"[SQL] 读取箱体失败 {code6}: {e}")
+        return None
+
+
+def _sql_save_boxes(code6: str, result: dict):
+    """将箱体数据写入 SQL Server（MERGE 按 stock_code+bottom_date+top_date 去重）"""
+    try:
+        _ensure_limit_up_boxes_table()
+        db = _get_db_helper()
+        boxes = result.get("boxes", [])
+        with db.get_connection() as conn:
+            cursor = conn.cursor()
+            for box in boxes:
+                candles_json = json.dumps(box.get("limit_up_candles", []), ensure_ascii=False)
+                merge_sql = """
+                MERGE [dbo].[limit_up_boxes] AS target
+                USING (SELECT ? AS [stock_code], ? AS [bottom_date], ? AS [top_date]) AS source
+                ON target.[stock_code] = source.[stock_code]
+                   AND target.[bottom_date] = source.[bottom_date]
+                   AND target.[top_date] = source.[top_date]
+                WHEN MATCHED THEN
+                    UPDATE SET [break_date]=?, [bottom_price]=?, [bottom_price_time]=?,
+                               [top_price]=?, [top_price_time]=?, [box_size]=?,
+                               [candles_json]=?, [updated_at]=GETDATE()
+                WHEN NOT MATCHED THEN
+                    INSERT ([stock_code],[bottom_date],[top_date],[break_date],[bottom_price],
+                            [bottom_price_time],[top_price],[top_price_time],[box_size],[candles_json])
+                    VALUES (?,?,?,?,?,?,?,?,?,?);
+                """
+                cursor.execute(merge_sql, (
+                    code6, box["bottom_date"], box["top_date"],
+                    box.get("break_date"), box["bottom_price"], box.get("bottom_price_time", box["bottom_date"]),
+                    box["top_price"], box.get("top_price_time", box["top_date"]), box["box_size"],
+                    candles_json,
+                    code6, box["bottom_date"], box["top_date"],
+                    box.get("break_date"), box["bottom_price"], box.get("bottom_price_time", box["bottom_date"]),
+                    box["top_price"], box.get("top_price_time", box["top_date"]), box["box_size"],
+                    candles_json,
+                ))
+            conn.commit()
+    except Exception as e:
+        print(f"[SQL] 写入箱体失败 {code6}: {e}")
+
+
+# ── 涨停箱体 API ──
+@app.route("/api/limit-up-box/<code>")
+def api_limit_up_box(code):
+    """按需获取指定股票的涨停箱体数据，三级缓存：Redis → SQL Server → 实时计算。"""
+    code6 = re.sub(r"^(sh|sz|bj)", "", code.lower()).zfill(6)
+    cache_key = f"limit_up_box:v2:{code6}"
+
+    # 1. 尝试从 Redis 读取
+    try:
+        r = _get_redis()
+        cached = r.get(cache_key)
+        if cached:
+            data = json.loads(cached)
+            return jsonify({"ok": True, "data": data, "cached": True, "source": "redis"})
+    except Exception:
+        pass
+
+    # 2. Redis miss → 查 SQL Server
+    result = _sql_get_boxes(code6)
+    if result is not None:
+        try:
+            r = _get_redis()
+            r.setex(cache_key, 86400, json.dumps(result, ensure_ascii=False))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "data": result, "cached": False, "source": "sql"})
+
+    # 3. SQL miss → 实时计算（兜底）
+    try:
+        from bt_framework.data_loader import resolve_file_path, load_stock
+        from bt_framework.examples.limit_up_box import compute_boxes_for_df
+
+        TDX_DIR = r"C:\tool\Tdx MPV V1.24++\T0002\export\1day"
+        file_path = resolve_file_path(code6, tdx_dir=TDX_DIR)
+        if not os.path.exists(file_path):
+            return jsonify({"ok": False, "error": f"找不到股票 {code6} 的数据文件"})
+
+        df, _ = load_stock(file_path)
+        if df is None or len(df) < 10:
+            return jsonify({"ok": False, "error": f"股票 {code6} 数据不足"})
+
+        result = compute_boxes_for_df(df, code=code6)
+        if result is None:
+            return jsonify({"ok": True, "data": None, "cached": False})
+
+        # 写入 Redis + SQL Server
+        try:
+            r = _get_redis()
+            r.setex(cache_key, 86400, json.dumps(result, ensure_ascii=False))
+        except Exception:
+            pass
+        _sql_save_boxes(code6, result)
+
+        return jsonify({"ok": True, "data": result, "cached": False, "source": "compute"})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:500]})
+
+
+# ── 箱体数据预加载（系统启动/Redis 恢复时调用）──
+@app.route("/api/admin/preload-boxes")
+def api_preload_boxes():
+    """从 SQL Server 全量加载箱体数据到 Redis。"""
+    try:
+        _ensure_limit_up_boxes_table()
+        db = _get_db_helper()
+        r = _get_redis()
+
+        codes_df = db.read_data("SELECT DISTINCT stock_code FROM [dbo].[limit_up_boxes]")
+        if codes_df is None or len(codes_df) == 0:
+            return jsonify({"ok": True, "total": 0, "loaded": 0, "message": "SQL 中无箱体数据"})
+
+        codes = codes_df["stock_code"].tolist()
+        loaded = 0
+        for code6 in codes:
+            result = _sql_get_boxes(code6)
+            if result:
+                cache_key = f"limit_up_box:v2:{code6}"
+                r.setex(cache_key, 86400, json.dumps(result, ensure_ascii=False))
+                loaded += 1
+
+        return jsonify({"ok": True, "total": len(codes), "loaded": loaded})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:500]})
+
+
+# ── 本地K线数据 API（从 pickle 缓存读取，秒出）──
+@app.route("/api/kline/<code>")
+def api_kline(code):
+    """返回股票日线数据，格式兼容 kline-web 前端"""
+    code6 = re.sub(r"^(sh|sz|bj)", "", code.lower()).strip().zfill(6)
+    try:
+        from bt_framework.data_loader import load_from_pickle
+        stock_data = load_from_pickle([code6])
+        sdf = stock_data.get(code6)
+        if sdf is None or sdf.empty:
+            # fallback: 直接读文件
+            from bt_framework.data_loader import resolve_file_path, load_stock
+            TDX_DIR = r"C:\tool\Tdx MPV V1.24++\T0002\export\1day"
+            fpath = resolve_file_path(code6, tdx_dir=TDX_DIR)
+            if not os.path.exists(fpath):
+                return jsonify({"ok": False, "error": f"找不到 {code6} 的数据"})
+            sdf, _ = load_stock(fpath)
+            if sdf is None or sdf.empty:
+                return jsonify({"ok": False, "error": f"{code6} 数据为空"})
+
+        rows = []
+        for idx, row in sdf.iterrows():
+            d = idx if isinstance(idx, str) else idx.strftime("%Y-%m-%d")
+            rows.append({
+                "day": d,
+                "open": float(row["Open"]),
+                "high": float(row["High"]),
+                "low": float(row["Low"]),
+                "close": float(row["Close"]),
+                "volume": float(row["volume"]) if "volume" in row else 0,
+                "amount": float(row.get("amount", 0)),
+            })
+        return jsonify({"ok": True, "data": rows})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)[:500]})
+
+
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5001"))
     print(f"[web_app] report_module={REPORT_MODULE_NAME}, report_file={REPORT_HTML_FILENAME}")
-    # 开发环境建议：debug=False 避免重复生成两次
     app.run(host="0.0.0.0", port=port, debug=False, threaded=True)
 

@@ -3,7 +3,7 @@ setlocal
 cd /d c:\tool\RPS市场分析系统
 
 REM Fixed port for web_app
-set PORT=5001
+set PORT=5002
 
 echo [1/3] Cleaning old process on port %PORT% ...
 powershell -NoProfile -Command ^

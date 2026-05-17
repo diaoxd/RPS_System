@@ -249,6 +249,8 @@ class 板块Rps分析服务:
             return pd.DataFrame()
 
         rps_cols = [c for c in ("RPS120", "RPS60", "RPS20", "RPS10", "RPS5") if c in merged_df.columns]
+        # ZTS（涨停家数）跟随 RPS 列一并提取，前端展示用
+        extra_info_cols = [c for c in ("ZTS",) if c in merged_df.columns]
         if not rps_cols:
             return pd.DataFrame()
 
@@ -278,6 +280,9 @@ class 板块Rps分析服务:
             for col in rps_cols:
                 v = row[col] if col in row.index else None
                 item[col] = None if pd.isna(v) else round(float(v), 1)
+            for col in extra_info_cols:
+                v = row[col] if col in row.index else None
+                item[col] = None if pd.isna(v) else int(v)
 
             if any(item.get(col) is not None for col in rps_cols):
                 rows.append(item)
@@ -388,6 +393,8 @@ class 板块Rps分析服务:
                 name_to_code[str(r["名称"])] = self.normalize_code(r.get("代码", ""))
 
         block_avg_raw = defaultdict(dict)
+        block_zts_raw = defaultdict(dict)   # 涨停家数（每板块每日）
+        has_zts_col = "ZTS" in df_all.columns
         block_type = {}
         for n in set().union(*pool_blocks.values()):
             sub = df_all[df_all["名称"] == n].set_index("日期")
@@ -400,14 +407,20 @@ class 板块Rps分析服务:
                     _cols = [c for c in ("RPS5", "RPS10", "RPS20", "RPS60", "RPS120") if c in row.index]
                     avg = float(row[_cols].mean()) if _cols else float("nan")
                     block_avg_raw[n][ds] = round(avg, 1) if avg == avg else None
+                    if has_zts_col:
+                        zts_v = row.get("ZTS")
+                        block_zts_raw[n][ds] = int(zts_v) if (pd.notna(zts_v) and zts_v is not None) else 0
                 else:
                     block_avg_raw[n][ds] = None
+                    if has_zts_col:
+                        block_zts_raw[n][ds] = 0
 
         blocks_by_tag = {}
         for tag, names in pool_blocks.items():
             blocks = []
             for n in names:
                 avg_data = {}
+                zts_data = {} if has_zts_col else None
                 for d in all_dates:
                     ds = d.strftime("%Y-%m-%d")
                     belongs = (
@@ -416,14 +429,17 @@ class 板块Rps分析服务:
                         and n in pool_members_by_date[d][tag]
                     )
                     avg_data[ds] = block_avg_raw[n][ds] if belongs else None
-                blocks.append(
-                    {
-                        "name": n,
-                        "type": block_type.get(n, ""),
-                        "board_code": name_to_code.get(n, ""),
-                        "avgData": avg_data,
-                    }
-                )
+                    if has_zts_col:
+                        zts_data[ds] = block_zts_raw[n][ds] if belongs else 0
+                block_obj = {
+                    "name": n,
+                    "type": block_type.get(n, ""),
+                    "board_code": name_to_code.get(n, ""),
+                    "avgData": avg_data,
+                }
+                if has_zts_col:
+                    block_obj["ztsData"] = zts_data
+                blocks.append(block_obj)
             blocks_by_tag[tag] = blocks
 
         latest_date = all_dates[-1]

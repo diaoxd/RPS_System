@@ -1,0 +1,36 @@
+{通达信副图指标}
+{===== 证据: 为什么是"板块"级 =====}
+{文章原话: "20日、60日、120日同时往上走，这叫三线开花，才是真正的中期风口"}
+{文章原话: "行业RPS要结合起来看。20/60/120同时往上走才是中期风口"}
+{说明: 监控的是"行业板块"的RPS三线走势,在板块指数K线下使用,所以是板块级}
+{======================================}
+{05_板块_RPS三线开花副图}
+{应用于板块指数K线副图,监控该板块的RPS三线开花状态}
+{前提: 扩展数据需设置计算品种为"板块指数"}
+{扩展数据4=20日涨幅排名, 5=60日, 2=120日}
+
+{=== RPS数据(板块级) ===}
+RPS20:EXTDATA(4)/10,COLORWHITE,LINETHICK2;
+RPS60:EXTDATA(5)/10,COLORYELLOW,LINETHICK1;
+RPS120:EXTDATA(2)/10,COLORMAGENTA,LINETHICK1;
+
+{=== 参考线 ===}
+热区50:50,COLORWHITE,DOTLINE;
+强势80:80,COLORMAGENTA,DOTLINE;
+过热95:95,COLORRED,DOTLINE;
+
+{=== 轮动关注区标注 ===}
+{条件: RPS20<50但连续上升 + RPS60>50 = 轮动关注}
+轮动关注:=RPS20<50 AND RPS20>REF(RPS20,1) AND RPS20>REF(RPS20,5) AND RPS60>50;
+STICKLINE(轮动关注,0,RPS60,1,0),COLORLIBERAL;
+
+{三线开花标注: 20/60/120同时往上走}
+三线开花:=RPS20>REF(RPS20,1) AND RPS60>REF(RPS60,1) AND RPS120>REF(RPS120,1);
+STICKLINE(三线开花 AND RPS20<80,0,RPS60,0.5,0),COLORMAGENTA;
+
+DRAWTEXT(轮动关注,RPS60-3,'⚡轮动关注'),COLORWHITE;
+DRAWTEXT(三线开花 AND RPS20<80,RPS60+3,'❀三线开花'),COLORMAGENTA;
+DRAWTEXT(RPS20>95,RPS20-3,'⚠过热回避'),COLORRED;
+
+{用法说明}
+DRAWTEXT_FIX(1,0.01,0,0,'轮动策略 | 白RPS20 黄RPS60 紫RPS120 | 紫区:轮动关注 灰区:三线开花 红线95以上回避'),COLORWHITE;

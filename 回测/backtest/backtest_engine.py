@@ -7,9 +7,9 @@ try:
     from 回测.backtest.factor_feed import FactorPandasData
     from 回测.strategies.multi_factor_simple_strategy import MultiFactorSimpleStrategy
 except ImportError:
-    from config import INITIAL_CASH, COMMISSION
-    from backtest.factor_feed import FactorPandasData
-    from strategies.multi_factor_simple_strategy import MultiFactorSimpleStrategy
+    from 回测.config import INITIAL_CASH, COMMISSION
+    from 回测.backtest.factor_feed import FactorPandasData
+    from 回测.strategies.multi_factor_simple_strategy import MultiFactorSimpleStrategy
 
 
 class BacktestEngine:

@@ -93,8 +93,8 @@ def main():
 
     full_df = pd.concat(dfs, ignore_index=True)
 
-    # 只保留 2024-09-01 起的数据（往前60天做MA缓冲即可，其余历史不需要）
-    cut_date = pd.Timestamp("2024-09-01")
+    # 保留 2024-06-01 起的数据（往前 ~60 个交易日做 MA5/MA20/MA60 缓冲，否则回测初期均线全为 NaN）
+    cut_date = pd.Timestamp("2024-06-01")
     full_df = full_df[full_df["date"] >= cut_date]
 
     for col in ["Open", "High", "Low", "Close", "volume", "amount"]:

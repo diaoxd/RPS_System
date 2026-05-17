@@ -82,31 +82,41 @@ var LimitUpBoxOverlay = {
         if (!stockData || !stockData.boxes || stockData.boxes.length === 0) return null;
 
         var boxes = stockData.boxes;
-        var idx1 = stockData.largest_idx;
-        var idx2 = stockData.second_largest_idx;
-        var idx3 = stockData.third_largest_idx;
+
+        // 按 box_size 降序排列，分配颜色
+        var sortedIndices = [];
+        for (var i = 0; i < boxes.length; i++) {
+            sortedIndices.push({ idx: i, size: boxes[i].box_size });
+        }
+        sortedIndices.sort(function (a, b) { return b.size - a.size; });
+
+        var rankPalette = [
+            { color: '#3b82f6', fillColor: 'rgba(59, 130, 246, 0.07)',  label: '第1大' },
+            { color: '#22c55e', fillColor: 'rgba(34, 197, 94, 0.06)',   label: '第2大' },
+            { color: '#f59e0b', fillColor: 'rgba(245, 158, 11, 0.06)',  label: '第3大' },
+            { color: '#ec4899', fillColor: 'rgba(236, 72, 153, 0.05)',  label: '第4大' },
+            { color: '#8b5cf6', fillColor: 'rgba(139, 92, 246, 0.05)',  label: '第5大' },
+            { color: '#06b6d4', fillColor: 'rgba(6, 182, 212, 0.04)',   label: '第6大' },
+            { color: '#9ca3af', fillColor: 'rgba(156, 163, 175, 0.03)', label: '' },
+        ];
 
         var renderList = [];
         var seen = {};
 
-        var configs = [
-            { role: 'largest',         color: '#3b82f6', fillColor: 'rgba(59, 130, 246, 0.06)', label: '第1大' },
-            { role: 'second_largest',  color: '#22c55e', fillColor: 'rgba(34, 197, 94, 0.05)',  label: '第2大' },
-            { role: 'third_largest',   color: '#f59e0b', fillColor: 'rgba(245, 158, 11, 0.05)', label: '第3大' },
-        ];
-        var indices = [idx1, idx2, idx3];
-
-        for (var i = 0; i < indices.length; i++) {
-            var b = boxes[indices[i]];
+        for (var rank = 0; rank < sortedIndices.length; rank++) {
+            var b = boxes[sortedIndices[rank].idx];
             var key = b.bottom_date + '|' + b.top_date;
             if (!seen[key]) {
                 seen[key] = true;
+                var pe = rank < rankPalette.length ? rankPalette[rank] : rankPalette[rankPalette.length - 1];
+                var label = pe.label || ('第' + (rank + 1) + '大');
                 renderList.push({
                     box: b,
-                    role: configs[i].role,
-                    color: configs[i].color,
-                    fillColor: configs[i].fillColor,
-                    label: configs[i].label,
+                    role: 'box_rank_' + rank,
+                    color: pe.color,
+                    fillColor: pe.fillColor,
+                    label: label,
+                    rank: rank,
                 });
             }
         }
@@ -115,7 +125,15 @@ var LimitUpBoxOverlay = {
     },
 
     _invalidateCache: function () {
-        // no-op: 缓存由 _getStockData 管理，切换股票时自动刷新
+        // 检测旧格式缓存（缺少 limit_up_candles 字段），自动清除
+        var code = this._resolveCode();
+        if (code && this._dataCache.hasOwnProperty(code)) {
+            var cached = this._dataCache[code];
+            if (cached && cached.length > 0 && cached[0].box && !cached[0].box.hasOwnProperty('limit_up_candles')) {
+                delete this._dataCache[code];
+                this._cacheResult = null;
+            }
+        }
     },
 
     // ── 坐标转换 ──
@@ -361,15 +379,40 @@ var LimitUpBoxOverlay = {
         var isBroken = (box.break_date && box.break_date !== box.top_date);
         var breakLabel = isBroken ? '突破日' : '持续中';
 
+        var bottomTime = box.bottom_price_time || box.bottom_date;
+        var topTime = box.top_price_time || box.top_date;
+
         var lines = [
             { text: roleLabel + '  ' + box.box_size.toFixed(1) + '%', color: entry.color },
-            { text: '箱顶: ' + box.top_price.toFixed(2) + '  (' + box.top_date + ')', color: '#e5e7eb' },
-            { text: '箱底: ' + box.bottom_price.toFixed(2) + '  (' + box.bottom_date + ')', color: '#e5e7eb' },
+            { text: '箱顶: ' + box.top_price.toFixed(2) + '  (' + box.top_date + ')  顶价日: ' + topTime, color: '#e5e7eb' },
+            { text: '箱底: ' + box.bottom_price.toFixed(2) + '  (' + box.bottom_date + ')  底价日: ' + bottomTime, color: '#e5e7eb' },
             { text: breakLabel + ': ' + (box.break_date || box.top_date), color: isBroken ? '#f87171' : '#4ade80' },
             { text: '── 斐波那契 ──', color: '#6b7280' },
             { text: '0.618: ' + price618.toFixed(2), color: 'rgba(250, 204, 21, 0.9)' },
             { text: '0.382: ' + price382.toFixed(2), color: 'rgba(180, 83, 9, 0.9)' },
         ];
+
+        // 涨停/炸板K线明细
+        if (box.limit_up_candles && box.limit_up_candles.length > 0) {
+            var luCount = 0, zbCount = 0;
+            for (var ci = 0; ci < box.limit_up_candles.length; ci++) {
+                if (box.limit_up_candles[ci].is_zhaban) zbCount++; else luCount++;
+            }
+            lines.push({ text: '── 涨停/炸板 ──', color: '#6b7280' });
+            lines.push({ text: '涨停T: ' + luCount + '  炸板Z: ' + zbCount, color: '#e5e7eb' });
+            var maxShow = Math.min(5, box.limit_up_candles.length);
+            for (var ci = 0; ci < maxShow; ci++) {
+                var c = box.limit_up_candles[ci];
+                var tag = c.is_zhaban ? 'Z' : 'T';
+                lines.push({
+                    text: tag + ' ' + c.date + ' 收' + c.close.toFixed(2),
+                    color: c.is_zhaban ? '#fbbf24' : '#ef4444'
+                });
+            }
+            if (box.limit_up_candles.length > maxShow) {
+                lines.push({ text: '... 共' + box.limit_up_candles.length + '根涨停/炸板K线', color: '#6b7280' });
+            }
+        }
 
         var fontSize = 11;
         var lineH = 15;

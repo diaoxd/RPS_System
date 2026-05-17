@@ -1,0 +1,42 @@
+{通达信选股公式}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "60日均线向上 + EMV上零轴 → 安全的多头信号"}
+{文章原话: "EMV上零轴 + 量能温和放大 → 真突破"}
+{说明: DMI/EMV/MA/量能,全是基于个股价格计算的多重过滤系统,所以是个股级}
+{======================================}
+{07_个股_EMV三重过滤选股}
+{EMV + DMI(ADX>25) + 60日线向上 + 量能温和放大}
+
+{=== 第1重: EMV零轴金叉 ===}
+N:=14;
+M:=9;
+MID:= (HIGH+LOW-(REF(HIGH,1)+REF(LOW,1)))*(HIGH+LOW)/(HIGH-LOW)/VOL*10000;
+EMV:=MA(MID,N);
+EMVA:=MA(EMV,M);
+EMV多头:=EMV>0 AND EMVA>0;
+三日确认:=COUNT(EMV>0,3)>=2 AND EMV>REF(EMV,1);
+
+{=== 第2重: DMI趋势强度(ADX>25才有趋势) ===}
+TR:=SUM(MAX(MAX(HIGH-LOW,ABS(HIGH-REF(C,1))),ABS(LOW-REF(C,1))),14);
+HD:=HIGH-REF(HIGH,1);
+LD:=REF(LOW,1)-LOW;
+DMP:=SUM(IF(HD>0 AND HD>LD,HD,0),14);
+DMM:=SUM(IF(LD>0 AND LD>HD,LD,0),14);
+PDI:=DMP*100/TR;
+MDI:=DMM*100/TR;
+ADX:=MA(ABS(MDI-PDI)/(MDI+PDI)*100,14);
+有趋势:=ADX>25;
+
+{=== 第3重: 均线系统(60日线向上锚定方向) ===}
+MA10:=MA(C,10);
+MA20:=MA(C,20);
+MA60:=MA(C,60);
+方向向上:=MA60>REF(MA60,1);
+
+{=== 成交量(放量验证) ===}
+MAVOL5:=MA(V,5);
+量能温和:=V>REF(V,1) AND V<MAVOL5*1.5;
+量达标:=V>MAVOL5*0.7;
+
+{=== 最终选股(三重过滤全部通过) ===}
+选股:EMV多头 AND 三日确认 AND 有趋势 AND 方向向上 AND 量达标 AND 量能温和;

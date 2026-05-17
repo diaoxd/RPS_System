@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-F1+F2+F3 策略 — 2025年全年核心池回测。
+F1+F2+F3 V3 策略 — 2024.09-2026.04 核心池回测。
 
-买入: F1(均线严格做多) AND F2(涨停基因) AND F3(5日线之上)
-卖出: PROT_ADJ 移动止盈 / 四天跌5%急跌 / 10%固定止损
+买入: F1(严格四线开花: MA5>MA10>MA20>MA60, 四条均线斜率全>0)
+      AND F2(涨停基因) AND F3(CROSS MA5 + MA5斜率>=0, 无次日补买)
+卖出: PROT_ADJ移动止盈 / -10%固定止损 / 分层利润保护(5%/10%)
 费用: 手续费+印花税 千分之1.5 (双边各0.075%)
 资金: 100万初始, 单票10%仓位上限, 复利计算
 
@@ -25,7 +26,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 from SqlServerUtil import DBHelper
 from bt_framework.engine import BacktestEngine
 from bt_framework.block_pool import BlockPoolSelector
-from bt_framework.examples.f1f2f3_strategy import F1F2F3Strategy
+from bt_framework.examples.strategies.f1f2f3_strategy import F1F2F3Strategy
 
 
 def load_sqlserver_config():
@@ -44,7 +45,7 @@ def load_sqlserver_config():
 # ============================================================
 # 回测参数
 # ============================================================
-START_DATE = "2025-01-02"      # 2025年第一个交易日
+START_DATE = "2024-09-01"      # 2024年9月第一个交易日起
 END_DATE = "2026-04-30"        # 回测到2026年4月底
 POOL_TAGS = ["核心", "新兴", "趋势"]  # 买入必须来自三池之一
 INITIAL_CASH = 1_000_000       # 初始资金100万
@@ -57,7 +58,7 @@ PROFIT_PROTECTION = True       # 启用分层利润保护（基于PROT_ADJ）
 N_JOBS = 1                     # 32位Python，单进程跑（避免spawn OOM）
 
 print("=" * 60)
-print("F1+F2+F3 策略 — 2025.01-2026.04 核心池回测")
+print("F1+F2+F3 V3 策略 — 2024.09-2026.04 核心池回测")
 print("=" * 60)
 print(f"回测区间: {START_DATE} → {END_DATE}")
 print(f"初始资金: {INITIAL_CASH:,.0f}")

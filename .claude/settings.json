@@ -1,0 +1,43 @@
+{
+  "permissions": {
+    "allow": [
+      "WebSearch",
+      "Bash(timeout 600 python \"bt_framework/examples/Layer2策略_逐股完整生命周期回测.py\")",
+      "Bash(python -m 回测.data.stock_daily_merger --all --start-date 20240101 --workers 4)",
+      "Bash(python -m pip install sentence-transformers chromadb python-docx openpyxl tabulate pandas --only-binary :all:)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/examples/run_f1f2f3_2025.py', encoding='utf-8'\\).read\\(\\)\\); print\\('run_f1f2f3_2025.py: OK'\\)\")",
+      "Bash(python bt_framework/examples/per_stock_2025.py)",
+      "Bash(python -c \"import http.server; import socketserver; import threading; import webbrowser; PORT=8765; Handler=http.server.SimpleHTTPRequestHandler; httpd=socketserver.TCPServer\\(\\('',PORT\\),Handler\\); print\\(f'Server at http://localhost:{PORT}'\\); httpd.serve_forever\\(\\)\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8765/index.html)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8765/js/main.js)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8765/js/constants.js)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8765/js/game.js)",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:8765/css/style.css)",
+      "Bash(python -c ' *)",
+      "Bash(python -m 回测.data.stock_daily_merger)",
+      "Bash(python bt_framework/examples/run_f1f2f3_2025.py)",
+      "Read(//tmp/**)",
+      "Bash(python bt_framework/examples/export_backtest_for_kline.py)",
+      "Bash(git add *)",
+      "Bash(git rm *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git push *)",
+      "Bash(python -c \"from RPS_FINAL_06.config import get_cfg; from project_config import load_project_config; cfg = load_project_config\\(\\); print\\(get_cfg\\(cfg, 'sqlserver', 'sector_stocks_table', default='sector_stocks_daily'\\)\\)\")",
+      "Bash(python bt_framework/examples/export_block_rps_for_kline.py)",
+      "Bash(awk '{print $5, $NF}')",
+      "Bash(python -m http.server 8080)",
+      "Bash(curl -s http://localhost:8080/js/tools/crosshair.js)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/engine.py'\\).read\\(\\)\\); print\\('engine.py OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/examples/f1f2f3_strategy.py'\\).read\\(\\)\\); print\\('f1f2f3_strategy.py OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/examples/run_f1f2f3_2025.py'\\).read\\(\\)\\); print\\('run_f1f2f3_2025.py OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/examples/moving_stop_profit.py'\\).read\\(\\)\\); print\\('moving_stop_profit.py OK'\\)\")",
+      "Bash(python bt_framework/examples/test_profit_protection.py)",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/engine.py', encoding='utf-8'\\).read\\(\\)\\); print\\('engine.py OK'\\)\")",
+      "Bash(python -c \"import ast; ast.parse\\(open\\('bt_framework/examples/run_f1f2f3_2025.py', encoding='utf-8'\\).read\\(\\)\\); print\\('run_f1f2f3_2025.py OK'\\)\")"
+    ],
+    "additionalDirectories": [
+      "C:\\tool\\RPS市场分析系统\\回测\\data\\stock_daily",
+      "c:\\tool\\RPS市场分析系统\\apple_shooting_game"
+    ]
+  }
+}

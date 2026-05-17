@@ -1,0 +1,51 @@
+{通达信副图指标}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "单票仓位不超总资金20%" "跌破20日均线或买入价8%止损"}
+{说明: 止损/止盈/仓位管理,全是针对单只个股的操作纪律,所以是个股级}
+{======================================}
+{09_个股_RPS风控副图}
+{RPS曲线 + 止损线/止盈预警 + 拐头预警}
+{上半区:RPS三条线 | 下半区:均线偏离度+止损参考线}
+
+{=== RPS(上半区) ===}
+RPS50:EXTDATA(1)/10,COLORWHITE,LINETHICK2;
+RPS120:EXTDATA(2)/10,COLORYELLOW,LINETHICK1;
+RPS250:EXTDATA(3)/10,COLORMAGENTA,LINETHICK1;
+
+{参考线}
+强势90:90,COLORRED,DOTLINE;
+支撑80:80,COLORGREEN,DOTLINE;
+
+{=== RPS拐头预警 ===}
+{RPS50连续2日下降 → 拐头向下预警}
+RPS拐头:=RPS50<REF(RPS50,1) AND REF(RPS50,1)<REF(RPS50,2);
+DRAWTEXT(RPS拐头 AND RPS50>80,RPS50+3,'⚠拐头'),COLORGREEN;
+
+{RPS50跌破80 → 止损预警}
+RPS破位:=CROSS(80,RPS50);
+DRAWTEXT(RPS破位,RPS50-3,'▼RPS破位'),COLORRED;
+
+{=== 均线偏离度(下半区) ===}
+MA20:=MA(C,20);
+MA60:=MA(C,60);
+
+{当前股价对20日线的偏离百分比}
+偏离20日:(C-MA20)/MA20*100,COLORWHITE;
+零轴:0,COLORWHITE,DOTLINE;
+
+{参考线}
+止损线8:-8,COLORRED,DOTLINE;
+止盈线15:15,COLORGREEN,DOTLINE;
+警戒线5:-5,COLORYELLOW,DOTLINE;
+
+{偏离度着色}
+STICKLINE(偏离20日>15,15,偏离20日,1,0),COLORGREEN;
+STICKLINE(偏离20日<-8,-8,偏离20日,1,0),COLORRED;
+STICKLINE(偏离20日>=-5 AND 偏离20日<=5,-5,偏离20日,0.5,0),COLORLIBERAL;
+
+{标注}
+DRAWTEXT(偏离20日<-8,偏离20日-3,'⚠跌破止损线'),COLORRED;
+DRAWTEXT(偏离20日>15,偏离20日+3,'⚡偏离过大分批止盈'),COLORGREEN;
+
+DRAWTEXT_FIX(1,0.01,0,0,'上:RPS50白 RPS120黄 RPS250紫 | 下:偏离20日线% | 红区<-8%止损 绿区>15%止盈 灰区-5~5%健康'),
+COLORWHITE;

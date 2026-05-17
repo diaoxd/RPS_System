@@ -114,6 +114,7 @@ if (typeof Promise === 'undefined') {
 // K线API数据获取模块（兼容版）
 function KlineAPI() {
     this.sinaBaseURL = 'http://money.finance.sina.com.cn/quotes_service/api/json_v2.php/CN_MarketData.getKLineData';
+    this.localApiBase = 'http://localhost:5001';
     this.cache = {}; // 智能缓存
     this.cacheTimeouts = { // 不同周期的缓存时间
         '5min': 60000,   // 5分钟缓存1分钟
@@ -133,7 +134,27 @@ function KlineAPI() {
 KlineAPI.prototype.getSinaKlineData = function(stockCode, period) {
     var _this = this;
     var cacheKey = stockCode + '_' + period;
-    
+
+    // 日线/周线/月线优先走本地 API（秒出）
+    if (period === 'daily' || period === 'weekly' || period === 'monthly') {
+        // 检查缓存
+        if (_this.cache[cacheKey]) {
+            var cached = _this.cache[cacheKey];
+            var cacheTimeout = 300000; // 本地数据5分钟缓存
+            if (new Date().getTime() - cached.timestamp < cacheTimeout) {
+                console.log('使用本地缓存：' + cacheKey);
+                return Promise.resolve(cached.data);
+            }
+        }
+        return _this.fetchLocalKlineData(stockCode, period).then(function(data) {
+            if (data && data.length > 0) {
+                _this.cacheData(cacheKey, data);
+            }
+            return data;
+        });
+    }
+
+    // 分钟线走新浪 API
     // 检查缓存
     if (_this.cache[cacheKey]) {
         var cached = _this.cache[cacheKey];
@@ -191,6 +212,51 @@ KlineAPI.prototype.fetchWithRetry = function(stockCode, period, retryAttempt) {
             // 重试次数用尽，抛出错误
             throw error;
         }
+    });
+};
+
+// 从本地 Flask API 获取K线数据（pickle缓存，秒出）
+KlineAPI.prototype.fetchLocalKlineData = function(stockCode, period) {
+    var _this = this;
+    var code = stockCode.replace(/^(sh|sz|bj)/i, '');
+    var url = _this.localApiBase + '/api/kline/' + code;
+
+    console.log('请求本地K线：' + url);
+
+    return new Promise(function(resolve, reject) {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', url, true);
+        xhr.timeout = 10000;
+        xhr.onload = function() {
+            if (xhr.status === 200) {
+                try {
+                    var resp = JSON.parse(xhr.responseText);
+                    if (resp.ok && resp.data && resp.data.length > 0) {
+                        var parsed = _this.parseSinaData(resp.data);
+                        // 周线/月线需要聚合
+                        if (period === 'weekly') {
+                            parsed = _this.aggregateWeeklyData(parsed);
+                        } else if (period === 'monthly') {
+                            parsed = _this.aggregateMonthlyData(parsed);
+                        }
+                        resolve(parsed);
+                    } else {
+                        reject(new Error(resp.error || '本地数据为空'));
+                    }
+                } catch (e) {
+                    reject(new Error('解析本地数据失败: ' + e.message));
+                }
+            } else {
+                reject(new Error('本地API返回 ' + xhr.status));
+            }
+        };
+        xhr.onerror = function() {
+            reject(new Error('本地API连接失败'));
+        };
+        xhr.ontimeout = function() {
+            reject(new Error('本地API超时'));
+        };
+        xhr.send();
     });
 };
 

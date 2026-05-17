@@ -22,7 +22,7 @@ import pandas as pd
 
 from bt_framework.engine import BacktestEngine
 from bt_framework.block_pool import BlockPoolSelector
-from bt_framework.examples.过前高炸板均线回撤买入策略 import Layer2BuyStrategy
+from bt_framework.examples.strategies.过前高炸板均线回撤买入策略 import Layer2BuyStrategy
 
 # ============================================================
 # 配置

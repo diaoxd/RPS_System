@@ -1,0 +1,229 @@
+/* 全局样式 */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #1a1a2e;
+    color: #eee;
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    display: flex;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 10px 0;
+}
+
+/* 游戏主容器 */
+.game-container {
+    width: 920px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* 标题 */
+.game-header {
+    text-align: center;
+    padding: 8px 0;
+}
+.game-header h1 {
+    font-size: 24px;
+    color: #FFD700;
+    text-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+}
+
+/* 画布 */
+.canvas-wrapper {
+    border: 2px solid #444;
+    border-radius: 8px;
+    overflow: hidden;
+    background: #000;
+    line-height: 0;
+}
+#game-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* 控制面板 */
+.controls {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 16px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    align-items: flex-end;
+}
+
+.control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.control-group label {
+    font-size: 13px;
+    color: #aaa;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.control-group label span {
+    color: #FFD700;
+    font-weight: bold;
+    min-width: 30px;
+}
+
+/* 范围滑块 */
+input[type="range"] {
+    -webkit-appearance: none;
+    width: 140px;
+    height: 6px;
+    border-radius: 3px;
+    background: #333;
+    outline: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #FFD700;
+    cursor: pointer;
+    border: 2px solid #fff;
+}
+input[type="range"]:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* 文本输入 */
+.names-group {
+    display: flex;
+    gap: 12px;
+    flex-direction: row;
+}
+.names-group input[type="text"] {
+    width: 80px;
+    padding: 4px 8px;
+    border: 1px solid #444;
+    border-radius: 4px;
+    background: #0f3460;
+    color: #eee;
+    font-size: 13px;
+    text-align: center;
+}
+.names-group input[type="text"]:focus {
+    border-color: #FFD700;
+    outline: none;
+}
+
+/* 按钮 */
+.button-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 6px;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+.btn:hover {
+    transform: scale(1.05);
+}
+.btn:active {
+    transform: scale(0.97);
+}
+.btn-shoot {
+    background: linear-gradient(135deg, #E74C3C, #C0392B);
+    color: #fff;
+    font-size: 16px;
+    padding: 12px 28px;
+    box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4);
+}
+.btn-continue {
+    background: linear-gradient(135deg, #3498DB, #2980B9);
+    color: #fff;
+    box-shadow: 0 4px 15px rgba(52, 152, 219, 0.4);
+}
+.btn-restart {
+    background: linear-gradient(135deg, #27AE60, #1E8449);
+    color: #fff;
+    box-shadow: 0 4px 15px rgba(39, 174, 96, 0.4);
+}
+
+/* 键盘提示 */
+.keyboard-hints {
+    display: flex;
+    gap: 16px;
+    font-size: 12px;
+    color: #666;
+    margin-left: auto;
+    align-self: center;
+}
+.keyboard-hints span {
+    background: #0f3460;
+    padding: 3px 8px;
+    border-radius: 3px;
+    border: 1px solid #333;
+}
+
+/* 统计面板 */
+.stats-panel {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 14px 20px;
+}
+.stats-panel h3 {
+    font-size: 15px;
+    margin-bottom: 8px;
+    color: #FFD700;
+}
+.stats-panel table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+}
+.stats-panel th,
+.stats-panel td {
+    padding: 6px 12px;
+    text-align: center;
+    border-bottom: 1px solid #2a3a5c;
+}
+.stats-panel th {
+    color: #888;
+    font-weight: normal;
+}
+.stats-panel td {
+    color: #ccc;
+}
+
+/* 规则说明 */
+.rules {
+    background: #16213e;
+    border-radius: 8px;
+    padding: 14px 20px;
+    margin-bottom: 20px;
+}
+.rules h3 {
+    font-size: 15px;
+    margin-bottom: 8px;
+    color: #FFD700;
+}
+.rules ul {
+    padding-left: 20px;
+    font-size: 13px;
+    color: #aaa;
+    line-height: 1.8;
+}
+.rules strong {
+    color: #FFD700;
+}

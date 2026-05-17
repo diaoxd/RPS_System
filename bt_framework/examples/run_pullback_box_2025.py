@@ -25,7 +25,7 @@ sys.path.insert(0, _PROJECT_ROOT)
 from SqlServerUtil import DBHelper
 from bt_framework.engine import BacktestEngine
 from bt_framework.block_pool import BlockPoolSelector
-from bt_framework.examples.pullback_box_strategy import PullbackBoxStrategy
+from bt_framework.examples.strategies.pullback_box_strategy import PullbackBoxStrategy
 
 
 def _load_sqlserver_config():

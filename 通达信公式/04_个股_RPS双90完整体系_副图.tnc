@@ -1,0 +1,33 @@
+{通达信副图指标}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "只要个股双周期RPS持续站稳90、没有大幅回落" → 明确写了"个股"}
+{文章原话: "RPS数值维持高位，就证明个股依旧强于全市场" → 明确写了"个股"}
+{说明: 监控的是单只股票的RPS20/RPS60走势,用于判断是否继续持有,所以是个股级}
+{======================================}
+{RPS双90完整体系 - 副图监控}
+{显示20日+60日RPS曲线, 标注买卖预警区}
+
+RPS20:EXTDATA(4)/10,COLORWHITE,LINETHICK2;
+RPS60:EXTDATA(5)/10,COLORYELLOW,LINETHICK2;
+
+{参考线}
+强势线90:90,COLORRED,DOTLINE;
+关注线85:85,COLORMAGENTA,DOTLINE;
+止损线80:80,COLORGREEN,DOTLINE;
+
+{=== 区间着色 ===}
+{双RPS>90: 红色强势区}
+STICKLINE(RPS20>90 AND RPS60>90,90,RPS20,1,0),COLORRED;
+{RPS20跌破85: 止盈区}
+STICKLINE(RPS20<85 AND RPS20>=80,80,RPS20,1,0),COLORMAGENTA;
+{RPS跌破80: 风险区}
+STICKLINE(RPS20<80,0,RPS20,1,0),COLORGREEN;
+
+{=== 文字标注 ===}
+DRAWTEXT(RPS20>90 AND RPS60>90,RPS20+3,'★双90强势'),COLORRED;
+DRAWTEXT(CROSS(RPS20,85) AND RPS20<90,RPS20+3,'↗拐头'),COLORWHITE;
+DRAWTEXT(CROSS(85,RPS20) AND RPS20>=80,RPS20+3,'▼止盈'),COLORMAGENTA;
+DRAWTEXT(CROSS(80,RPS20),RPS20+3,'⚠止损'),COLORGREEN;
+
+{用法说明}
+DRAWTEXT_FIX(1,0.01,0,0,'●RPS20白线 RPS60黄线 | 红区:双90强势 紫区:止盈预警 绿区:止损离场'),COLORWHITE;

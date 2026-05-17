@@ -25,7 +25,7 @@ import pandas as pd
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, _PROJECT_ROOT)
 
-from bt_framework.examples.moving_stop_profit import compute_moving_stop
+from bt_framework.examples.strategies.moving_stop_profit import compute_moving_stop
 
 # ============================================================
 # 回测参数

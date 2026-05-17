@@ -20,7 +20,7 @@ _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(
 sys.path.insert(0, _PROJECT_ROOT)
 
 from bt_framework.data_loader import load_all_stock_data
-from bt_framework.examples.limit_up_box import find_models
+from bt_framework.examples.limit_up_box import find_models, is_limit_up, round_float, _is_relaxed_stock
 
 BACKTEST_JSON = os.path.join(_PROJECT_ROOT, "回测", "display", "kline-web", "js", "data", "backtest-trades.json")
 OUTPUT_JS = os.path.join(_PROJECT_ROOT, "回测", "display", "kline-web", "js", "data", "limit-up-box-data.js")
@@ -74,40 +74,63 @@ def main():
             high_arr = df[_col(df, "high")].values
             close_arr = df[_col(df, "close")].values
             low_arr = df[_col(df, "low")].values
+            open_arr = df[_col(df, "open")].values
 
-            models = find_models(high_arr, close_arr, low_arr, max_search_days=150)
+            models = find_models(high_arr, close_arr, low_arr, max_search_days=len(close_arr), code=code)
             if not models:
                 continue
 
             dates = df.index
+
+            def _date_str(idx):
+                d = dates[idx]
+                return str(d.date()) if hasattr(d, "date") else str(d)[:10]
+
             boxes = []
             for m in models:
-                bottom_date = (str(dates[m["bottom_idx"]].date())
-                               if hasattr(dates[m["bottom_idx"]], "date")
-                               else str(dates[m["bottom_idx"]])[:10])
-                top_date = (str(dates[m["top_idx"]].date())
-                            if hasattr(dates[m["top_idx"]], "date")
-                            else str(dates[m["top_idx"]])[:10])
+                bi = int(m["bottom_idx"])
+                ti = int(m["top_idx"])
 
-                # 计算突破日：从 top_idx 之后开始找
-                break_idx = _find_break_date(
-                    close_arr, m["top_idx"],
-                    m["bottom_price"], m["top_price"]
-                )
-                break_date = (str(dates[break_idx].date())
-                              if hasattr(dates[break_idx], "date")
-                              else str(dates[break_idx])[:10])
+                bottom_date = _date_str(bi)
+                top_date = _date_str(ti)
+
+                # 底部价格时间
+                prev_close = close_arr[bi - 1]
+                low_at_bi = low_arr[bi]
+                bottom_price_time = _date_str(bi) if low_at_bi <= prev_close else _date_str(bi - 1)
+                top_price_time = _date_str(ti)
+
+                # 箱体内涨停/炸板K线明细
+                limit_up_candles = []
+                for ci in range(bi, ti + 1):
+                    if is_limit_up(high_arr[ci], close_arr[ci], close_arr[ci - 1], code):
+                        threshold = round_float(close_arr[ci - 1] * 1.1, 2)
+                        is_zhaban = bool((close_arr[ci] < threshold) and (high_arr[ci] >= threshold))
+                        limit_up_candles.append({
+                            "date": _date_str(ci),
+                            "open": float(round(float(open_arr[ci]), 2)),
+                            "high": float(round(float(high_arr[ci]), 2)),
+                            "low": float(round(float(low_arr[ci]), 2)),
+                            "close": float(round(float(close_arr[ci]), 2)),
+                            "is_zhaban": is_zhaban,
+                        })
+
+                break_idx = _find_break_date(close_arr, ti, m["bottom_price"], m["top_price"])
+                break_date = _date_str(break_idx)
 
                 boxes.append({
                     "bottom_date": bottom_date,
                     "top_date": top_date,
                     "break_date": break_date,
                     "bottom_price": m["bottom_price"],
+                    "bottom_price_time": bottom_price_time,
                     "top_price": m["top_price"],
+                    "top_price_time": top_price_time,
                     "box_size": m["box_size"],
-                    "bottom_idx": m["bottom_idx"],
-                    "top_idx": m["top_idx"],
+                    "bottom_idx": bi,
+                    "top_idx": ti,
                     "break_idx": int(break_idx),
+                    "limit_up_candles": limit_up_candles,
                 })
 
             n = len(boxes)

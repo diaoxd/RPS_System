@@ -64,16 +64,19 @@
                     <button id="btn-indicator-kdj" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #22c55e; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">KDJ</button>
                     <button id="btn-indicator-wr" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #f97316; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">WR</button>
                     <button id="btn-indicator-rsi" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #ff9800; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">RSI</button>
+                    <span style="color: #4b5563; margin: 0 2px;">|</span>
+                    <button id="btn-indicator-protadj" class="indicator-btn" style="padding: 1px 6px; background-color: #b8860b; color: #FFD700; border: 1px solid #FFD700; border-radius: 3px; cursor: pointer; font-size: 11px;" title="让利修正_日线（新版HHVBARS）">让利修正</button>
+                    <button id="btn-indicator-oldprotadj" class="indicator-btn" style="padding: 1px 6px; background-color: #006064; color: #00E5FF; border: 1px solid #00E5FF; border-radius: 3px; cursor: pointer; font-size: 11px;" title="旧版PROT_ADJ（状态机版）">旧版PROT_ADJ</button>
                 </div>
                 <div id="indicator-content" style="flex: 1; display: flex; align-items: center; gap: 20px; overflow: hidden;"></div>
             </div>
         </div>
     </div>
 
-    <script defer src="js/core/kline-api.js"></script>
+    <script defer src="js/core/kline-api.js?v=2"></script>
     <script defer src="js/data/stock-name-dictionary.js"></script>
-    <script defer src="js/data/backtest-trades.js?v=2"></script>
-    <script defer src="js/data/prot-adj-data.js?v=2"></script>
+    <script defer src="js/data/backtest-trades.js?v=20260516113355"></script>
+    <script defer src="js/data/strategy-b-stocks.js"></script>
     <script defer src="js/data/block-rps-data.js"></script>
     <script defer src="js/data/turnover-data.js"></script>
 
@@ -100,7 +103,7 @@
     <script async src="js/tools/gap-detection.js"></script>
     <script async src="js/indicators/volume-indicator.js"></script>
     <script async src="js/indicators/macd-indicator.js"></script>
-    <script async src="js/indicators/ma-indicator.js"></script>
+    <script async src="js/indicators/ma-indicator.js?v=2"></script>
     <script async src="js/indicators/boll-indicator.js"></script>
     <script async src="js/indicators/kdj-indicator.js"></script>
     <script async src="js/indicators/wr-indicator.js"></script>
@@ -108,10 +111,10 @@
     <script async src="js/tools/volume-statistics.js"></script>
     <script async src="js/tools/crosshair.js"></script>
 
-    <script defer src="js/overlays/backtest-overlay.js?v=2"></script>
-    <script defer src="js/overlays/limit-up-box-overlay.js?v=1"></script>
+    <script defer src="js/overlays/backtest-overlay.js?v=5"></script>
+    <script defer src="js/overlays/limit-up-box-overlay.js?v=2"></script>
 
-    <script defer src="js/core/kline-chart.js"></script>
+    <script defer src="js/core/kline-chart.js?v=6"></script>
     
     <script defer src="js/ui/stock-search.js"></script>
     <script defer src="js/ui/stock-list.js"></script>
@@ -493,6 +496,28 @@
             
             initAll();
         };
+    </script>
+    <script>
+    // 诊断：检查止盈线动态计算状态
+    (function() {
+        setTimeout(function() {
+            var chart = window.klineChartInstance;
+            var s = [];
+            s.push('动态计算: ' + (chart && typeof chart.computeMovingStop === 'function' ? 'OK' : 'FAIL'));
+            if (chart && chart.candles && chart.candles.length > 0) {
+                s.push('K线数据: ' + chart.candles.length + ' 根');
+                s.push('当前股票: ' + (chart.currentStockCode || '?'));
+            }
+            var div = document.getElementById('prot-adj-diag');
+            if (!div) {
+                div = document.createElement('div');
+                div.id = 'prot-adj-diag';
+                div.style.cssText = 'position:fixed;top:40px;right:8px;background:rgba(0,0,0,0.85);color:#0f0;padding:6px 10px;font-size:11px;z-index:99999;border-radius:4px;font-family:monospace;white-space:pre-line;';
+                document.body.appendChild(div);
+            }
+            div.textContent = s.join('\n');
+        }, 3000);
+    })();
     </script>
 </body>
 </html>

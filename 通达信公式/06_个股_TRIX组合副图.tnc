@@ -1,0 +1,53 @@
+{通达信副图指标}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "把TRIX调出来，对照走势图看看" → 对照的是个股走势}
+{文章原话: "TRIX预警时股价还在低位，等MACD确认" → 个股的股价}
+{说明: 显示的是个股的TRIX+MACD组合信号,用于个股操作判断,所以是个股级}
+{======================================}
+{06_个股_TRIX组合副图}
+{TRIX + MACD 对照显示，标注金叉/死叉信号}
+{上半区:TRIX | 下半区:MACD}
+
+{=== TRIX(百分比版) ===}
+N:=12;
+M:=9;
+MTR:=EMA(EMA(EMA(CLOSE,N),N),N);
+TRIX:=(MTR-REF(MTR,1))/REF(MTR,1)*100;
+TRMA:=MA(TRIX,M);
+
+{=== MACD ===}
+SHORT:=12;
+LONG:=26;
+MID:=9;
+DIF:=EMA(CLOSE,SHORT)-EMA(CLOSE,LONG);
+DEA:=EMA(DIF,MID);
+MACD:=2*(DIF-DEA);
+
+{=== 主图(上半部分): TRIX ===}
+SUB1:TRIX,COLORWHITE,LINETHICK2;
+SUB2:TRMA,COLORYELLOW,LINETHICK1;
+零轴:0,COLORWHITE,DOTLINE;
+
+{金叉死叉标注}
+DRAWTEXT(CROSS(TRIX,TRMA) AND TRIX<=5,SUB1-0.5,'⚡T金叉'),COLORRED;
+DRAWTEXT(CROSS(TRMA,TRIX),SUB1+0.5,'▼T死叉'),COLORGREEN;
+
+{零轴附近金叉区着色}
+STICKLINE(TRIX>=-3 AND TRIX<=5 AND TRIX>TRMA,-3,SUB1,1,0),COLORRED;
+STICKLINE(TRIX>=-3 AND TRIX<=5 AND TRIX<TRMA,TRIX,5,1,0),COLORGREEN;
+
+{=== 附图(下半部分): MACD ===}
+DIF,COLORWHITE,LINETHICK1;
+DEA,COLORYELLOW,LINETHICK1;
+MACD,COLORLIBERAL,COLORSTICK;
+
+DRAWTEXT(CROSS(DIF,DEA),DIF-0.3,'✓M金叉'),COLORRED;
+DRAWTEXT(CROSS(DEA,DIF),DIF+0.3,'✗M死叉'),COLORGREEN;
+
+{=== 综合信号标注 ===}
+{双金叉共振(最强信号)}
+双金叉:=CROSS(TRIX,TRMA) AND TRIX<=5 AND CROSS(DIF,DEA);
+DRAWTEXT(双金叉,SUB1-1,'★★★共振'),COLORMAGENTA;
+
+{用法说明}
+DRAWTEXT_FIX(1,0.01,0,0,'TRIX白线 TRMA黄线 | ⚡T金叉=预警 ▼T死叉=减仓 | ✓M金叉=确认 ✗M死叉=清仓 | ★★★双金叉共振=最强信号'),COLORWHITE;

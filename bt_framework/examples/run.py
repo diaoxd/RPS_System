@@ -20,7 +20,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from bt_framework.engine import BacktestEngine
-from bt_framework.examples.ma_cross import MACrossStrategy
+from bt_framework.examples.strategies.ma_cross import MACrossStrategy
 
 
 def main():

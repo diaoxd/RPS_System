@@ -1,0 +1,38 @@
+{通达信副图指标}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "步骤3:板块内精选个股" → "查看个股RPS热力图"}
+{说明: 本公式显示的是个股自身的RPS50/120/250三条曲线走势,用}
+{      于判断单只股票的强度变化,不是板块指数数据,所以是个股级}
+{======================================}
+{RPS热力图板块选股 - 副图监控}
+{显示RPS三条曲线 + 量价状态}
+{前提: 扩展数据需提前设置好}
+
+RPS50:EXTDATA(1)/10,COLORRED;
+RPS120:EXTDATA(2)/10,COLORMAGENTA;
+RPS250:EXTDATA(3)/10,COLORBLUE;
+
+{参考线}
+极强线90:90,COLORWHITE,DOTLINE;
+强势线80:80,COLORYELLOW,DOTLINE;
+弱势线50:50,COLORGREEN,DOTLINE;
+
+{=== 状态文字标注 ===}
+MA20:=MA(C,20);
+MAVOL5:=MA(V,5);
+趋势:=IF(C>MA20 AND MA20>REF(MA20,1),'↑上升',IF(C<MA20,'↓下降','→震荡'));
+
+{量价状态}
+V2:=IF(C>O AND V>MAVOL5,'放量上涨',
+   IF(C<O AND V<MAVOL5,'缩量回调',
+   IF(C<O AND (C-REF(C,1))/REF(C,1)*100>-3 AND V<MAVOL5*0.8,'缩量企稳','待观察')));
+
+{=== 信号提示 ===}
+{极端强势区标注}
+STICKLINE(RPS50>=90 AND RPS120>=90 AND RPS250>=90,0,RPS250,2,0),COLORRED;
+{强势区标注}
+STICKLINE(RPS50>=80 AND RPS120>=80 AND RPS250>=80 AND NOT(RPS50>=90 AND RPS120>=90 AND RPS250>=90),0,RPS250,1,0),COLORMAGENTA;
+{弱势区标注}
+STICKLINE(RPS50<50,RPS250,50,1,0),COLORGREEN;
+
+DRAWTEXT_FIX(1,0.01,0,0,'用法说明: ●深红:多周期RPS≥90共振 ●紫:≥80强势 ●参考线:90极强/80强势/50弱势'),COLORWHITE;

@@ -83,6 +83,25 @@ class 多周期Rps报告页面:
     .core-title {{ color: #c0392b; }} .trend-title {{ color: #e67e22; }} .new-title {{ color: #27ae60; }}
     .rank-col {{ background-color: #f0f0f0; font-weight: bold; }}
     .type-industry {{ color: #000000; }} .type-concept {{ color: #0066cc; }}
+    /* 板块卡片上下分层：上=名称+RPS，下=涨停数（红底白字） */
+    .block-cell {{
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }}
+    .zt-badge {{
+      display: inline-block;
+      background: #d32f2f;
+      color: #fff;
+      font-size: 10px;
+      font-weight: 700;
+      min-width: 14px;
+      text-align: center;
+      border-radius: 3px;
+      padding: 1px 5px;
+      line-height: 16px;
+    }}
     .pool-info {{ margin-top: 12px; padding: 10px; background: #ecf0f1; border-radius: 6px; font-size: 12px; }}
     .pool-list {{ max-height: 86px; overflow-y: auto; margin-bottom: 6px; }}
     .change-info {{ font-size: 12px; margin-top: 4px; padding-top: 5px; border-top: 1px dashed #aaa; }}
@@ -431,7 +450,7 @@ class 多周期Rps报告页面:
     try {{
       const proto = (typeof location !== 'undefined' && location.protocol) ? location.protocol : '';
       if (proto === 'file:') {{
-        setSectorGridMsg('无法请求接口：当前为本地文件打开。请通过本机 Web 访问，例如 <code>http://127.0.0.1:5001/report</code>（端口以实际为准），勿用资源管理器双击 HTML。');
+        setSectorGridMsg('无法请求接口：当前为本地文件打开。请通过本机 Web 访问，例如 <code>http://127.0.0.1:5002/report</code>（端口以实际为准），勿用资源管理器双击 HTML。');
         finalizeSectorPanel(anchorEl);
         return;
       }}
@@ -494,7 +513,7 @@ class 多周期Rps报告页面:
       }} else {{
         blocks.forEach(b => {{
           const avg = b.avgData[date];
-          if (avg !== null) arr.push({{name:b.name, type:b.type, avg:avg, chartFile:b.chartFile, board_code:b.board_code||''}});
+          if (avg !== null) arr.push({{name:b.name, type:b.type, avg:avg, chartFile:b.chartFile, board_code:b.board_code||'', zts:(b.ztsData && b.ztsData[date]) || 0}});
         }});
         arr.sort((a,b)=>b.avg-a.avg);
       }}
@@ -519,7 +538,11 @@ class 多周期Rps报告页面:
           const tc = b.type === '行业' ? 'type-industry' : 'type-concept';
           const text = `${{b.name}} (${{b.avg.toFixed(1)}})`;
           const bc = (b.board_code || '').replace(/"/g, '&quot;');
-          cells += `<td><span class="name-cell ${{tc}}" data-name="${{b.name}}" data-board-code="${{bc}}" data-trade-date="${{d}}">${{text}}</span></td>`;
+          let ztHtml = '';
+          if (b.zts !== undefined && b.zts > 0) {{
+            ztHtml = `<span class="zt-badge">${{b.zts}}</span>`;
+          }}
+          cells += `<td><div class="block-cell"><span class="name-cell ${{tc}}" data-name="${{b.name}}" data-board-code="${{bc}}" data-trade-date="${{d}}">${{text}}</span>${{ztHtml}}</div></td>`;
         }} else cells += '<td></td>';
       }});
       rows += `<tr>${{cells}}</tr>`;

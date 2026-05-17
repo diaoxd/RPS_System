@@ -1,0 +1,41 @@
+{通达信选股公式}
+{===== 证据: 为什么是"个股"级 =====}
+{文章原话: "TRIX金叉后2-3天MACD出现金叉" → "双重指标共振，假信号大幅降低"}
+{文章原话: "此时加仓，不是追高，是确认后的顺势跟进" → 个股操作}
+{说明: TRIX+MACD双金叉共振基于个股价格计算,判断的是个股买点,所以是个股级}
+{======================================}
+{06_个股_TRIX_MACD共振选股}
+{TRIX金叉先导 + MACD金叉确认 = 双金叉共振}
+{核心: TRIX已在金叉状态(先导), MACD刚金叉(确认)}
+
+{=== TRIX参数 ===}
+N:=12;
+M:=9;
+MTR:=EMA(EMA(EMA(CLOSE,N),N),N);
+TRIX:=(MTR-REF(MTR,1))/REF(MTR,1)*100;
+TRMA:=MA(TRIX,M);
+
+{=== MACD参数(标准12/26/9) ===}
+SHORT:=12;
+LONG:=26;
+MID:=9;
+DIF:=EMA(CLOSE,SHORT)-EMA(CLOSE,LONG);
+DEA:=EMA(DIF,MID);
+
+{=== 条件1: TRIX已在金叉状态(先导) ===}
+TRIX金叉状态:=TRIX>TRMA;
+TRIX零轴附近:=TRIX>=-3 AND TRIX<=5;
+
+{=== 条件2: MACD刚金叉(确认) ===}
+MACD金叉:=CROSS(DIF,DEA);
+
+{=== 条件3: 放量确认 ===}
+MAVOL5:=MA(V,5);
+放量:=V>REF(MAVOL5,1)*1.3;
+
+{=== 条件4: 趋势向上 ===}
+MA60:=MA(C,60);
+趋势向上:=C>MA60 AND MA60>REF(MA60,1);
+
+{=== 最终选股(TRIX先金叉→MACD后金叉=完美共振) ===}
+选股:TRIX金叉状态 AND TRIX零轴附近 AND MACD金叉 AND 放量 AND 趋势向上;

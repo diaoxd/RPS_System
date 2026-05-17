@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(xxd \"C:/tool/Tdx MPV V1.24++/T0002/blocknew/CSBK.blk\")",
+      "Bash(python3 -c ' *)",
+      "Bash(/c/Python313/python -c ' *)",
+      "Bash(python -c \"import backtrader; print\\(backtrader.__version__\\)\")",
+      "Bash(python bt_framework/examples/run.py)",
+      "Bash(python -c \"import MyTT; print\\('myTT已安装'\\)\")",
+      "Bash(python -c \"import mytt; print\\('myTT已安装'\\)\")",
+      "Bash(python bt_framework/examples/run_mytt.py)",
+      "Bash(python -c ' *)"
+    ]
+  }
+}

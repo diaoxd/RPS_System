@@ -139,51 +139,85 @@ MAIndicator.prototype.render = function(ctx, visibleStartIndex, visibleEndIndex,
 // 渲染MA数值标签
 MAIndicator.prototype.renderLabels = function(ctx, visibleStartIndex, visibleEndIndex, candleWidth, offsetX, minPrice, maxPrice, mainChartHeight) {
     var self = this;
-    var lastIndex = visibleEndIndex;
+    var chart = self.klineChart;
     var padding = 15;
     var availableHeight = mainChartHeight - padding * 2;
     var priceRange = maxPrice - minPrice || 1;
-    
+
+    // 计算参照K线索引：鼠标悬停时用鼠标位置的K线，否则用最后一根
+    var refIndex = visibleEndIndex;
+    var isHover = false;
+    if (chart && chart.isMouseOverCanvas && chart.mouseX != null && chart.candles && chart.candles.length > 0) {
+        var mouseIdx = Math.floor((chart.mouseX - offsetX) / candleWidth);
+        if (mouseIdx >= 0 && mouseIdx < chart.candles.length) {
+            refIndex = mouseIdx;
+            isHover = true;
+        }
+    }
+
+    // 在鼠标位置画一条淡色竖线标记参照K线
+    if (isHover) {
+        var vx = refIndex * candleWidth + candleWidth / 2 + offsetX;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 6]);
+        ctx.beginPath();
+        ctx.moveTo(vx, padding);
+        ctx.lineTo(vx, mainChartHeight - padding);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+    }
+
     // 根据自选股列表是否显示调整标签X位置
     var stockListContainer = document.getElementById('stock-list-container');
     var isStockListVisible = stockListContainer && stockListContainer.style.display !== 'none';
     var labelX = isStockListVisible ? 210 : 10;
     var labelY = 5;
-    var lineHeight = 16;
-    
+
     // 绘制MA数值标签
     for (var key in self.maData) {
         // 检查是否启用
         if (!self.enabledList[key]) {
             continue;
         }
-        
+
         var maValues = self.maData[key];
         var color = self.colors[key];
         var period = self.periods[key];
-        
-        if (!maValues || maValues.length === 0 || lastIndex < 0) {
+
+        if (!maValues || maValues.length === 0 || refIndex < 0) {
             continue;
         }
-        
-        var maValue = maValues[lastIndex];
+
+        var maValue = maValues[refIndex];
         if (maValue === null || maValue === undefined) {
             continue;
         }
-        
+
         // 设置文字样式
         ctx.fillStyle = color;
-        ctx.font = '12px Arial';
+        ctx.font = 'bold 12px Arial';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        
+
         // 绘制文字
         var labelText = 'MA' + period + ':' + maValue.toFixed(2);
         ctx.fillText(labelText, labelX, labelY);
-        
+
         // 计算下一个标签的位置
         var textWidth = ctx.measureText(labelText).width;
         labelX += textWidth + 15;
+    }
+
+    // 悬停时显示参照日期
+    if (isHover && chart.candles[refIndex]) {
+        var c = chart.candles[refIndex];
+        var dateStr = c.day || c.date || '';
+        ctx.fillStyle = '#9ca3af';
+        ctx.font = '10px Arial';
+        ctx.fillText(dateStr, labelX + 10, labelY);
     }
 };
 
