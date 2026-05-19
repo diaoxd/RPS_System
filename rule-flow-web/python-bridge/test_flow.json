@@ -1,0 +1,110 @@
+{
+  "version": "1.0",
+  "metadata": {
+    "name": "综合策略 v4 测试",
+    "description": "MA60↑+双路买入+全仓位管理",
+    "createdAt": "2026-05-18T00:00:00Z",
+    "updatedAt": "2026-05-18T00:00:00Z"
+  },
+  "flow": {
+    "id": "root",
+    "name": "综合策略 v4",
+    "description": "",
+    "nodes": [
+      {
+        "id": "ma_all",
+        "type": "INDICATOR",
+        "name": "MA5/MA10/MA20/MA60 均线",
+        "description": "计算四根均线 + 斜率方向",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.indicators.ma_lines",
+          "class": "MA5_10_20_60"
+        },
+        "params": {}
+      },
+      {
+        "id": "kline_ptn",
+        "type": "INDICATOR",
+        "name": "K线形态识别",
+        "description": "长上影线 / 大阴包阳 / 阳包阴",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.indicators.kline_patterns",
+          "class": "AllKlinePatterns"
+        },
+        "params": {}
+      },
+      {
+        "id": "buy_silent",
+        "type": "BUY",
+        "name": "静默箱体突破",
+        "description": "≥2 ZT/ZB静默箱体，昨收≤首ZT高<今收",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.buy.silent_box_breakout",
+          "class": "SilentBoxBreakout"
+        },
+        "params": { "min_zt_count": 2 }
+      },
+      {
+        "id": "buy_box",
+        "type": "BUY",
+        "name": "传统箱体突破",
+        "description": "第1~3根涨停K线上穿箱体高点",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.buy.box_breakout",
+          "class": "BoxBreakout"
+        },
+        "params": { "max_candles": 3 }
+      },
+      {
+        "id": "sizer_dev",
+        "type": "SIZER",
+        "name": "MA60偏离度降仓",
+        "description": "MA60偏离≥50%时，单票上限降至5W",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.risk.ma60_deviation_sizer",
+          "class": "MA60DeviationSizer"
+        },
+        "params": { "deviation_threshold": 50, "reduced_budget": 50000 }
+      },
+      {
+        "id": "risk_odd_lot",
+        "type": "RISK",
+        "name": "碎股清仓",
+        "description": "持仓不足100股直接全部卖出",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.risk.odd_lot_clear",
+          "class": "OddLotClear"
+        },
+        "params": {}
+      },
+      {
+        "id": "risk_profit",
+        "type": "RISK",
+        "name": "三级利润减仓",
+        "description": "H≥成本×1.1/1.2/1.3各减10%",
+        "strategyRef": {
+          "module": "bt_framework.examples.sub_strategies.risk.profit_take",
+          "class": "ThreeLevelProfitTake"
+        },
+        "params": {}
+      }
+    ],
+    "edges": [
+      { "id": "e1", "source": "ma_all", "target": "buy_silent", "label": "", "edgeKind": "explicit" },
+      { "id": "e2", "source": "kline_ptn", "target": "buy_silent", "label": "", "edgeKind": "explicit" },
+      { "id": "e3", "source": "ma_all", "target": "buy_box", "label": "", "edgeKind": "explicit" },
+      { "id": "e4", "source": "kline_ptn", "target": "buy_box", "label": "", "edgeKind": "explicit" },
+      { "id": "e5", "source": "ma_all", "target": "sizer_dev", "label": "", "edgeKind": "explicit" },
+      { "id": "e6", "source": "ma_all", "target": "risk_odd_lot", "label": "", "edgeKind": "explicit" },
+      { "id": "e7", "source": "ma_all", "target": "risk_profit", "label": "", "edgeKind": "explicit" },
+      { "id": "e8", "source": "kline_ptn", "target": "risk_profit", "label": "", "edgeKind": "explicit" },
+      { "id": "e9", "source": "risk_odd_lot", "target": "risk_profit", "label": "1→2", "edgeKind": "sequential_risk" }
+    ],
+    "settings": {
+      "buy_mode": "or",
+      "sell_mode": null,
+      "deduplicate_buy": true
+    }
+  },
+  "subFlows": {}
+}
