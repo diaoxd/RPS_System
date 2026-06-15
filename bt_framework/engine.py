@@ -12,14 +12,19 @@ import pandas as pd
 
 from .data_loader import load_all_stock_data, _POOL_SNAPSHOT_PATH
 
+_DAILY_ENHANCED_PATH = os.path.join(os.path.dirname(__file__), "data", "stock_daily_enhanced.pkl")
 
-def _sell_pct_of_original(pos, target_pct):
-    """将"原始仓位的 target_pct%" 转换为 _sell() 的 sell_pct 参数。"""
-    original = pos.get("original_shares", pos["shares"])
-    if original <= 0 or pos["shares"] <= 0:
-        return 1.0
-    pct = target_pct * original / pos["shares"]
-    return min(pct, 1.0)
+
+
+def _compute_ma60_deviation(row):
+    """计算 MA60 偏离度 (close - ma60) / ma60 * 100，无 ma60 返回 None"""
+    ma60 = row.get("ma60")
+    if ma60 is None:
+        return None
+    import pandas as pd
+    if pd.isna(ma60) or ma60 <= 0:
+        return None
+    return (float(row["Close"]) - float(ma60)) / float(ma60) * 100
 
 
 def _get_prev_row(signals_df, current_date):
@@ -30,25 +35,35 @@ def _get_prev_row(signals_df, current_date):
     return signals_df.loc[prev_dates[-1]]
 
 
-def _compute_single_stock(args):
-    """
-    多进程 worker：对单只股票执行策略计算。
-    参数: (code, df_dict, strategy)
-    返回: (code, df_out)
-    """
-    code, df_dict, strategy = args
+# 模块级全局：由 worker 进程初始化时注入，避免每个任务都序列化 strategy
+_GLOBAL_STRATEGY = None
 
+
+def _init_worker(strategy):
+    """ProcessPoolExecutor initializer — 每个 worker 只序列化一次 strategy"""
+    global _GLOBAL_STRATEGY
+    _GLOBAL_STRATEGY = strategy
     # Windows spawn 模式下需恢复项目路径
     _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     if _PROJECT_ROOT not in sys.path:
         sys.path.insert(0, _PROJECT_ROOT)
 
-    df = pd.DataFrame(df_dict)
+
+def _compute_single_stock(args):
+    """
+    多进程 worker：对单只股票执行策略计算。
+    参数: (code, df_bytes)
+    返回: (code, df_out)
+    """
+    import pickle as _pickle
+    code, df_bytes = args
+
+    df = _pickle.loads(df_bytes)
     if "date" in df.columns:
         df["date"] = pd.to_datetime(df["date"])
         df.set_index("date", inplace=True)
 
-    df_out = strategy.compute(df.copy())
+    df_out = _GLOBAL_STRATEGY.compute(df.copy())
     return code, df_out
 
 
@@ -70,6 +85,8 @@ class TradeRecord:
     hold_days: int = 0  # 卖出时的持仓天数
     reason: str = "signal"  # 买入原因或卖出原因
     reason_detail: any = None  # 买入原因详解（dict）或卖出原因说明（str）
+    lot_buy_date: str = ""  # lot 级买入日期（_sell_from_lot 填写，避免 FIFO 配对错位）
+    lot_buy_price: float = 0.0  # lot 级买入价格
 
 
 @dataclass
@@ -124,8 +141,11 @@ class BacktestEngine:
         self._date_end = None    # 回测结束日期（可选）
         self._verbose = verbose
         self._n_jobs = n_jobs    # 多进程并行数（1=单进程）
+        self._failed_codes = []  # 记录并行计算失败的股票
         self._log_file = log_file  # 进度日志文件路径
         self._pool_lookback_days = 0  # 买入池回溯天数（0=仅当天）
+        self._lot_stop_enabled = True  # 逐笔-10%止损开关
+        self._weekly_risk_mode = False  # 周线风控模式：仅在每周最后交易日检查风控
 
         # ----- 资金 & 风控参数 -----
         self.risk = {
@@ -148,6 +168,8 @@ class BacktestEngine:
         self.trades: List[TradeRecord] = []
         self.daily_equity = []  # [(date, total_equity)]
         self._risk_trade_count = 0  # 风控触发的卖出次数（用于胜率排除）
+        self._virtual_buys = []
+        self._deviation_stats = []
 
     # ---- 配置接口 ----
 
@@ -179,6 +201,11 @@ class BacktestEngine:
         self.risk["fixed_per_stock"] = amount if amount > 0 else None
         return self
 
+    def set_min_cash_to_buy(self, amount: float):
+        """剩余现金低于此金额时不买入（集中力量办大事，避免小额分散）"""
+        self.risk["min_cash_to_buy"] = amount
+        return self
+
     def set_trailing_stop(self, pct: float):
         """移动止损，如 0.08 = 从最高点回落 8% 卖出"""
         self.risk["trailing_stop"] = pct
@@ -207,6 +234,17 @@ class BacktestEngine:
     def set_position_mgmt(self, enable=True):
         """启用分层仓位管理（替代传统止损/止盈）"""
         self.risk["position_mgmt"] = enable
+        return self
+
+    def set_lot_stop(self, enable=True):
+        """启用/禁用逐笔-10%止损。默认开启，设为 False 则跳过 lot_stop 检查。"""
+        self._lot_stop_enabled = enable
+        return self
+
+    def set_weekly_risk_mode(self, enable=True):
+        """启用周线风控模式：止损/止盈/风控规则仅在每周最后交易日执行，
+        避免日内震仓触发过早卖出。用于周线级别策略。"""
+        self._weekly_risk_mode = enable
         return self
 
     def set_block_pool(self, block_pool, tags=None, lookback_days=0):
@@ -285,6 +323,45 @@ class BacktestEngine:
         # 如果 stock_codes 已预设（如单股测试），跳过池发现，直接加载
         if self.stock_codes:
             self._pool_snapshots = None
+
+            # 优先加载增强日线缓存（含预计算的指标列）
+            if os.path.exists(_DAILY_ENHANCED_PATH):
+                import pickle
+                import pandas as pd
+                print(f"加载增强日线缓存 ({os.path.getsize(_DAILY_ENHANCED_PATH)/1024/1024:.0f} MB)...")
+                full_df = pd.read_pickle(_DAILY_ENHANCED_PATH)
+
+                # 构建 code→DataFrame 字典（过滤日期范围）
+                # full_df["code"] 格式: "SZ300570"，stock_codes 为6位代码
+                code_set = set(self.stock_codes)
+                self.data = {}
+                for full_code, group in full_df.groupby("code"):
+                    short = full_code[-6:] if len(full_code) > 6 else full_code
+                    if short not in code_set:
+                        continue
+                    group = group.sort_values("date").set_index("date")
+                    if self._date_start:
+                        group = group[group.index >= pd.Timestamp(self._date_start)]
+                    if self._date_end:
+                        group = group[group.index <= pd.Timestamp(self._date_end)]
+                    if len(group) > 0:
+                        group["rps_signal"] = 1
+                        group["_code"] = short
+                        self.data[short] = group
+
+                print(f"  成功加载: {len(self.data)} 只 (增强缓存)")
+                # 对缺失的股票回退到 TDX 加载
+                missing = code_set - set(self.data.keys())
+                if missing:
+                    print(f"  缺失 {len(missing)} 只, 回退TDX加载...")
+                    fallback = load_all_stock_data(
+                        list(missing), self.tdx_dir, verbose=False, n_jobs=self._n_jobs
+                    )
+                    for code, fb_df in fallback.items():
+                        fb_df["rps_signal"] = 1
+                        self.data[code] = fb_df
+                return
+
             print(f"  预设股票: {len(self.stock_codes)} 只")
             print("加载股票数据...")
             self.data = load_all_stock_data(
@@ -343,16 +420,22 @@ class BacktestEngine:
         if self._pool_snapshots:
             print("标注rps_signal...")
             snapshots = self._pool_snapshots
+            # 预建反向索引: code → {date_str1, date_str2, ...}
+            code_dates_map = {}
+            for date_str, stocks in snapshots.items():
+                for code in stocks:
+                    if code not in code_dates_map:
+                        code_dates_map[code] = set()
+                    code_dates_map[code].add(date_str)
             for code, df in self.data.items():
-                code_dates = set()
-                for date_str, stocks in snapshots.items():
-                    if code in stocks:
-                        code_dates.add(date_str)
-                df["rps_signal"] = 0
-                for idx in df.index:
-                    date_str = idx.strftime("%Y%m%d") if hasattr(idx, "strftime") else str(idx)[:10].replace("-", "")
-                    if date_str in code_dates:
-                        df.loc[idx, "rps_signal"] = 1
+                dates_set = code_dates_map.get(code)
+                if dates_set:
+                    idx_dates = df.index
+                    def _to_str(d):
+                        return d.strftime("%Y%m%d") if hasattr(d, "strftime") else str(d)[:10].replace("-", "")
+                    df["rps_signal"] = [_to_str(d) in dates_set for d in idx_dates]
+                else:
+                    df["rps_signal"] = 0
 
     def _compute_signals(self):
         """对每只股票调用策略的 compute()，支持多进程并行"""
@@ -385,6 +468,7 @@ class BacktestEngine:
         total = len(self.data)
         for i, (code, df) in enumerate(self.data.items()):
             try:
+                df["_code"] = code  # 供子策略（如板块RPS过滤）获取股票代码
                 df_out = self.strategy.compute(df.copy())
                 self._validate_and_store(code, df_out)
             except Exception:
@@ -393,20 +477,25 @@ class BacktestEngine:
                 self._log_progress(f"[信号] {i+1}/{total} ({(i+1)/total*100:.0f}%)")
 
     def _compute_signals_parallel(self):
-        """多进程并行计算（分批提交，避免内存溢出）"""
+        """多进程并行计算（分批提交，避免内存溢出；strategy 通过 initializer 一次注入）"""
         from concurrent.futures import ProcessPoolExecutor, as_completed
+        import pickle as _pickle
 
         tasks = []
         for code, df in self.data.items():
-            df_dict = df.reset_index().to_dict("list")
-            tasks.append((code, df_dict, self.strategy))
+            df["_code"] = code
+            tasks.append((code, _pickle.dumps(df, protocol=_pickle.HIGHEST_PROTOCOL)))
 
         total = len(tasks)
         done = 0
         last_log = 0
         BATCH = 500  # 每批500只，避免一次提交过多任务
 
-        with ProcessPoolExecutor(max_workers=self._n_jobs) as executor:
+        with ProcessPoolExecutor(
+            max_workers=self._n_jobs,
+            initializer=_init_worker,
+            initargs=(self.strategy,)
+        ) as executor:
             for batch_start in range(0, total, BATCH):
                 batch = tasks[batch_start:batch_start + BATCH]
                 futures = {executor.submit(_compute_single_stock, t): t[0] for t in batch}
@@ -414,10 +503,11 @@ class BacktestEngine:
                 for future in as_completed(futures):
                     code = futures[future]
                     try:
-                        code_out, df_out = future.result()
+                        code_out, df_out = future.result(timeout=120)
                         self._validate_and_store(code_out, df_out)
-                    except Exception:
-                        pass  # 单只失败不影响整体
+                    except Exception as ex:
+                        self._failed_codes.append((code, str(ex)))
+                        self._log_progress(f"[失败] {code}: {ex}")
                     done += 1
                     if done - last_log >= 100:
                         self._log_progress(f"[信号] {done}/{total} ({done/total*100:.0f}%)")
@@ -454,6 +544,8 @@ class BacktestEngine:
         self.trades = []
         self.daily_equity = []
         self._risk_trade_count = 0
+        self._virtual_buys = []  # 资金不足无法买入的记录
+        self._deviation_stats = []  # 偏离度统计: [(buy_deviation%, pnl, is_win)]
 
         # 快照字典：date_str → set(stock_codes)
         snapshots = getattr(self, "_pool_snapshots", None)
@@ -493,18 +585,33 @@ class BacktestEngine:
                         self.block_pool.get_pool_stocks(date, self._pool_tags)
                     )
 
-            # ---- 第一遍：风控卖出（仅检查持仓） ----
+            # ---- 第一遍：逐笔止损(每日) + 风控卖出(周线模式仅周末) ----
+            weekly_skip_risk = self._weekly_risk_mode and not self._is_week_end(date, all_dates, t)
             risk_sells_today = []
             use_position_mgmt = self.risk.get("position_mgmt")
-            for code, pos in list(self.positions.items()):
-                if code not in self.signals or date not in self.signals[code].index:
-                    continue
-                row = self.signals[code].loc[date]
-                if use_position_mgmt:
-                    if self._check_position_mgmt(code, row, date):
+
+            # lot_stop 硬止损每天执行，不受周线风控限制
+            if self._lot_stop_enabled:
+                for code, pos in list(self.positions.items()):
+                    if code not in self.signals or date not in self.signals[code].index:
+                        continue
+                    row = self.signals[code].loc[date]
+                    if self._check_lot_stops(code, row, date):
                         risk_sells_today.append(code)
-                elif self._check_stops(code, row, date):
-                    risk_sells_today.append(code)
+
+            if not weekly_skip_risk:
+                for code, pos in list(self.positions.items()):
+                    if code in risk_sells_today:
+                        continue
+                    if code not in self.signals or date not in self.signals[code].index:
+                        continue
+                    row = self.signals[code].loc[date]
+                    if use_position_mgmt:
+                        if self._check_position_mgmt(code, row, date):
+                            risk_sells_today.append(code)
+                            continue
+                    if self._check_stops(code, row, date):
+                        risk_sells_today.append(code)
 
             # ---- 第二遍：卖出信号（仅检查持仓）→ 买入信号（仅检查池内未持仓） ----
             # 卖出：只遍历持仓
@@ -557,6 +664,13 @@ class BacktestEngine:
         self._log_progress(f"[回测] {len(all_dates)}/{len(all_dates)}天 (100%) — 回测完成")
 
     # ---- 风控检查 ----
+
+    def _is_week_end(self, date, all_dates, t):
+        """判断 date 是否为本周最后一个交易日（用于周线风控模式）。"""
+        next_date = all_dates[t + 1] if t + 1 < len(all_dates) else None
+        if next_date is None:
+            return True
+        return date.isocalendar()[1] != next_date.isocalendar()[1]
 
     def _check_stops(self, code, row, date) -> bool:
         """
@@ -642,146 +756,136 @@ class BacktestEngine:
 
         return False
 
+    def _check_lot_stops(self, code, row, date) -> bool:
+        """
+        逐笔-6%止损：遍历每笔买入 lot，收盘价 ≤ 成本×0.94 则卖出该笔的50%。
+        每笔 lot 仅触发一次（标记 lot_stopped），不重复。
+        返回 True 表示所有 lots 已清仓。
+        """
+        pos = self.positions.get(code)
+        if not pos:
+            return False
+
+        lots = pos.get("_lots", [])
+        if not lots:
+            return False
+
+        if not self._can_sell(row):
+            return False
+
+        close_price = float(row["Close"])
+        price = float(row["price"])
+        sold_any = False
+
+        for lot in list(lots):
+            if lot["shares"] <= 0:
+                continue
+            if lot.get("lot_stopped"):
+                continue
+            loss_pct = (close_price - lot["cost"]) / lot["cost"]
+            if loss_pct > -0.06:
+                continue
+
+            # 触发 -6% 止损，该笔全清
+            sell_shares = lot["shares"]
+
+            amount = sell_shares * price
+            commission = amount * self.risk["commission"]
+            self.cash += amount - commission
+
+            cost_total = lot["cost"] * sell_shares
+            pnl = amount - cost_total - commission
+
+            buy_date = lot.get("buy_date", date)
+            if pd.isna(buy_date):
+                hold_days = 0
+            else:
+                hold_days = (pd.to_datetime(date) - pd.to_datetime(buy_date)).days
+
+            self.trades.append(
+                TradeRecord(
+                    date=str(date.date()),
+                    code=code,
+                    action="sell",
+                    price=price,
+                    shares=sell_shares,
+                    amount=amount,
+                    commission=commission,
+                    pnl=pnl,
+                    hold_days=hold_days,
+                    reason="lot_stop_-6%",
+                )
+            )
+
+            # 偏离度统计
+            buy_dev = pos.get("_buy_deviation")
+            if buy_dev is not None:
+                self._deviation_stats.append({
+                    "code": code,
+                    "buy_date": str(buy_date.date()) if hasattr(buy_date, "date") else str(buy_date),
+                    "sell_date": str(date.date()),
+                    "buy_deviation_pct": round(buy_dev, 2),
+                    "pnl": round(pnl, 2),
+                    "is_win": pnl > 0,
+                })
+
+            lot["shares"] -= sell_shares
+            lot["lot_stopped"] = True
+            sold_any = True
+
+        if not sold_any:
+            return False
+
+        # 清理已清空 lot，重算汇总
+        remaining = [l for l in lots if l["shares"] > 0]
+        pos["_lots"] = remaining
+
+        if not remaining:
+            del self.positions[code]
+            return True
+
+        total_shares = sum(l["shares"] for l in remaining)
+        total_cost = sum(l["shares"] * l["cost"] for l in remaining)
+        pos["shares"] = total_shares
+        pos["avg_cost"] = total_cost / total_shares if total_shares > 0 else 0
+        return False
+
     def _check_position_mgmt(self, code, row, date) -> bool:
         """
-        分层仓位管理：
-          1. 利润达标减仓（+10/20/30%各减10%）
-          2. K线风险减仓（长上影/大阴包阳互斥，30%）
-          3. MA5破位(30%) / 回补(30%，需MA5上翘)
-          4. MA20收复加仓(4成/1w，需均线上翘)
-          5. MA20最终清仓
-        返回 True 表示已全部清仓（应从 positions 中删除）。
+        分层仓位管理 — 遍历策略提供的 RiskRule 子策略列表。
+
+        每个 RiskRule.check(ctx) 独立判断并执行卖出/回补，
+        返回 True 表示仓位已清（停止后续规则）。
         """
         pos = self.positions.get(code)
         if not pos or pos["shares"] <= 0:
             return False
 
+        # 更新最大浮盈（引擎维护，非规则职责）
         close_price = float(row["Close"])
         avg_cost = pos["avg_cost"]
-        original_shares = pos.get("original_shares", pos["shares"])
         current_profit = (close_price - avg_cost) / avg_cost
-
-        # 更新最大浮盈
         pos["max_profit"] = max(pos.get("max_profit", current_profit), current_profit)
 
-        # ---- 1. 利润达标减仓（每层10%原始仓位） ----
-        profit_level = pos.get("profit_level", 0)
-        if profit_level < 1 and close_price >= avg_cost * 1.10:
-            self._sell(code, row, date, reason="profit_10pct", sell_pct=_sell_pct_of_original(pos, 0.10))
-            pos["profit_level"] = 1
-            if code not in self.positions:
+        # 构建 ctx 传给各规则
+        ctx = {
+            "code": code,
+            "row": row,
+            "date": date,
+            "pos": pos,
+            "engine": self,
+            "sell": self._sell,
+            "sell_from_lot": self._sell_from_lot,
+            "buy_back": self._buy_back,
+            "get_prev_row": _get_prev_row,
+        }
+
+        rules = getattr(self.strategy, "risk_rules", None) or []
+        for rule in rules:
+            if not rule.required_columns_ok(row):
+                continue
+            if rule.check(ctx):
                 return True
-        if pos.get("profit_level", 0) < 2 and close_price >= avg_cost * 1.20:
-            self._sell(code, row, date, reason="profit_20pct", sell_pct=_sell_pct_of_original(pos, 0.10))
-            pos["profit_level"] = 2
-            if code not in self.positions:
-                return True
-        if pos.get("profit_level", 0) < 3 and close_price >= avg_cost * 1.30:
-            self._sell(code, row, date, reason="profit_30pct", sell_pct=_sell_pct_of_original(pos, 0.10))
-            pos["profit_level"] = 3
-            if code not in self.positions:
-                return True
-
-        # ---- 2. K线风险减仓（互斥，只触发一次，30%原始仓位） ----
-        if not pos.get("risk_triggered"):
-            remaining_pct = pos["shares"] / original_shares if original_shares > 0 else 0
-            if remaining_pct >= 0.30:
-                row_has = lambda col: col in row.index and bool(row[col])
-                if row_has("long_upper_shadow"):
-                    self._sell(code, row, date, reason="long_upper_shadow", sell_pct=_sell_pct_of_original(pos, 0.30))
-                    pos["risk_triggered"] = True
-                    if code not in self.positions:
-                        return True
-                elif row_has("bearish_engulfing"):
-                    self._sell(code, row, date, reason="bearish_engulfing", sell_pct=_sell_pct_of_original(pos, 0.30))
-                    pos["risk_triggered"] = True
-                    if code not in self.positions:
-                        return True
-
-        # ---- 3. MA5 破位 ----
-        ma5 = row.get("ma5")
-        if ma5 is not None and not pd.isna(ma5) and ma5 > 0:
-            if close_price < ma5 and not pos.get("ma5_sold"):
-                remaining_pct = pos["shares"] / original_shares if original_shares > 0 else 0
-                sell_target = min(0.30, remaining_pct)
-                if sell_target > 0:
-                    self._sell(code, row, date, reason="ma5_break", sell_pct=_sell_pct_of_original(pos, sell_target))
-                    pos["ma5_sold"] = True
-                    pos["ma5_breach_date"] = date
-                    pos["ma5_pending"] = True  # 第二天检查回补
-                    if code not in self.positions:
-                        return True
-
-        # ---- 4. MA5 回补（仅破位后第二天一次机会） ----
-        if pos.get("ma5_pending") and pos.get("ma5_sold"):
-            breach_date = pos.get("ma5_breach_date")
-            prev_row = _get_prev_row(self.signals[code], date)
-            is_next_day = (prev_row is not None
-                           and breach_date is not None
-                           and prev_row.name == breach_date)
-            if is_next_day:
-                ma5 = row.get("ma5")
-                if ma5 is not None and not pd.isna(ma5) and ma5 > 0:
-                    prev_ma5 = prev_row.get("ma5")
-                    ma5_up = (prev_ma5 is not None and not pd.isna(prev_ma5)
-                              and ma5 > prev_ma5)
-                    if close_price > ma5 and ma5_up:
-                        self._buy_back(code, row, date, target_pct=0.30)
-                    pos["ma5_pending"] = False  # 无论成败，只给一次机会
-
-        # ---- 5. MA20 收复加仓（仅跌破后第二天一次机会） ----
-        if not pos.get("ma20_blocked"):
-            ma20 = row.get("ma20")
-            if ma20 is not None and not pd.isna(ma20) and ma20 > 0:
-                prev_row = _get_prev_row(self.signals[code], date)
-                if prev_row is not None:
-                    prev_close = float(prev_row["Close"])
-                    prev_ma20 = prev_row.get("ma20")
-
-                    # 检测前日跌破 MA20 → 标记待恢复
-                    if (prev_ma20 is not None and not pd.isna(prev_ma20)
-                            and prev_close < prev_ma20
-                            and not pos.get("ma20_pending")):
-                        pos["ma20_breach_date"] = prev_row.name  # 跌破日期 = 前日
-                        pos["ma20_pending"] = True
-
-                    # 第二天检查
-                    if pos.get("ma20_pending"):
-                        breach_date = pos.get("ma20_breach_date")
-                        is_next_day = (breach_date is not None
-                                       and prev_row.name == breach_date)
-                        if is_next_day:
-                            yang_bao = (row.get("yang_bao") is not None
-                                        and int(row["yang_bao"]) == 1)
-                            ma20_up = ma20 > prev_ma20 if (prev_ma20 is not None
-                                        and not pd.isna(prev_ma20)) else False
-                            if yang_bao and ma20_up:
-                                # 优先判断4成：站上MA5 + MA5上翘
-                                ma5_val = row.get("ma5")
-                                if (ma5_val is not None and not pd.isna(ma5_val)
-                                        and ma5_val > 0 and close_price > ma5_val):
-                                    prev_ma5 = prev_row.get("ma5")
-                                    ma5_up = (prev_ma5 is not None
-                                              and not pd.isna(prev_ma5)
-                                              and ma5_val > prev_ma5)
-                                    if ma5_up:
-                                        self._buy_back(code, row, date, target_pct=0.40)
-                                    else:
-                                        self._buy_back(code, row, date, target_pct=0.10)
-                                else:
-                                    self._buy_back(code, row, date, target_pct=0.10)
-                            pos["ma20_pending"] = False
-                            if not yang_bao or not ma20_up:
-                                pos["ma20_blocked"] = True  # 没收复，封锁
-
-        # ---- 6. MA20 最终清仓 ----
-        ma20 = row.get("ma20")
-        if ma20 is not None and not pd.isna(ma20) and ma20 > 0:
-            remaining_pct = pos["shares"] / original_shares if original_shares > 0 else 0
-            if remaining_pct <= 0.11 and close_price < ma20:
-                self._sell(code, row, date, reason="ma20_clear", sell_pct=1.0)
-                return True
-
         return False
 
     # ---- 交易执行 ----
@@ -806,6 +910,11 @@ class BacktestEngine:
 
     def _buy(self, code, row, date, reason="signal"):
         """执行买入"""
+        # 剩余现金不足最低买入门槛 → 不买（集中力量办大事）
+        min_cash = self.risk.get("min_cash_to_buy", 0)
+        if min_cash > 0 and self.cash < min_cash:
+            return
+
         if not self._can_buy(row):
             return
 
@@ -827,7 +936,7 @@ class BacktestEngine:
 
         # 预算 = min(总资产×单股上限, 可用现金)
         # 如果设置了固定金额，则用固定金额代替百分比
-        fixed_amount = self.risk.get("fixed_per_stock")
+        fixed_amount = self.risk.get("first_entry_amount") or self.risk.get("fixed_per_stock")
         if fixed_amount and fixed_amount > 0:
             budget = min(fixed_amount, self.cash)
         else:
@@ -837,9 +946,35 @@ class BacktestEngine:
         if budget <= 0:
             return
 
-        # 预留手续费
+        # 应用仓位调节器（如MA60偏离度限制）
+        sizers = getattr(self.strategy, "position_sizers", None) or []
+        for sizer in sizers:
+            if sizer.required_columns_ok(row):
+                max_budget = sizer.get_max_budget({
+                    "code": code, "row": row, "date": date,
+                    "price": price, "default_budget": budget, "engine": self,
+                })
+                if max_budget < budget:
+                    budget = max_budget
+                    if budget <= 0:
+                        return
+
+        # 预留手续费，取整到100股（1手）
         shares = int(budget / (price * (1 + self.risk["commission"])))
+        shares = (shares // 100) * 100
         if shares <= 0:
+            return
+
+        # 资金不够1手(100股)，记录虚拟买入
+        if shares < 100:
+            self._virtual_buys.append({
+                "date": str(date.date()),
+                "code": code,
+                "price": price,
+                "affordable_shares": shares,
+                "reason": "资金不足1手(100股)",
+                "budget": budget,
+            })
             return
 
         amount = shares * price
@@ -854,6 +989,8 @@ class BacktestEngine:
             "max_profit": 0.0,  # 最大浮盈比例
             "buy_date": date,
             "entry_low": entry_low,  # 买入当日最低价，作为止损线
+            # 每笔买入的独立 lot 记录（用于逐笔-10%止损）
+            "_lots": [{"shares": shares, "cost": price, "buy_date": date, "original_shares": shares, "profit_level": 0}],
             # 分层仓位管理字段
             "original_shares": shares,  # 初始股数（不变，用于百分比计算）
             "profit_level": 0,          # 0-3，已触发的利润层级
@@ -864,6 +1001,7 @@ class BacktestEngine:
             "ma20_pending": False,      # 等待第二天MA20收复检查
             "ma20_breach_date": None,   # MA20跌破日期（前日）
             "ma20_blocked": False,      # MA20收复是否已封锁
+            "_buy_deviation": _compute_ma60_deviation(row),  # 买入时MA60偏离度
         }
 
         self.trades.append(
@@ -880,7 +1018,7 @@ class BacktestEngine:
             )
         )
 
-    def _sell(self, code, row, date, reason="signal", sell_pct=1.0):
+    def _sell(self, code, row, date, reason="signal", sell_pct=1.0, price_override=None):
         """执行卖出。sell_pct < 1.0 时为部分平仓，不删除 position。"""
         pos = self.positions.get(code)
         if not pos or pos["shares"] <= 0:
@@ -890,8 +1028,18 @@ class BacktestEngine:
             # 跌停卖不掉，继续持有
             return
 
-        price = float(row["price"])
-        shares = int(pos["shares"] * sell_pct) if sell_pct < 1.0 else pos["shares"]
+        price = price_override if price_override is not None else float(row["price"])
+        raw_shares = int(pos["shares"] * sell_pct) if sell_pct < 1.0 else pos["shares"]
+        # 取整到100股（1手）
+        shares = (raw_shares // 100) * 100
+        # 如果剩余持仓 ≤ 100股，直接全卖
+        if pos["shares"] <= 100:
+            shares = pos["shares"]
+        elif shares <= 0:
+            return
+        # 卖出后剩余不足100股 → 全卖
+        elif 0 < pos["shares"] - shares < 100:
+            shares = pos["shares"]
         if shares <= 0:
             return
         amount = shares * price
@@ -923,22 +1071,147 @@ class BacktestEngine:
             )
         )
 
+        # 记录偏离度统计（买入时偏离度 → 卖出盈亏）
+        buy_dev = pos.get("_buy_deviation")
+        if buy_dev is not None:
+            self._deviation_stats.append({
+                "code": code,
+                "buy_date": str(buy_date) if hasattr(buy_date, "date") else str(buy_date),
+                "sell_date": str(date.date()),
+                "buy_deviation_pct": round(buy_dev, 2),
+                "pnl": round(pnl, 2),
+                "is_win": pnl > 0,
+            })
+
+        # 同步 lots：全卖则清空，部分卖则 FIFO 扣减
+        lots = pos.get("_lots", [])
         if sell_pct >= 1.0:
             del self.positions[code]
         else:
             pos["shares"] -= shares
-            # 部分卖出后若剩余为0也删除
+            # FIFO 扣减 lots
+            remaining_to_sell = shares
+            for lot in lots:
+                if remaining_to_sell <= 0:
+                    break
+                if lot["shares"] <= 0:
+                    continue
+                deduct = min(lot["shares"], remaining_to_sell)
+                lot["shares"] -= deduct
+                remaining_to_sell -= deduct
+            # 清理已清空的 lot
+            pos["_lots"] = [l for l in lots if l["shares"] > 0]
             if pos["shares"] <= 0:
                 del self.positions[code]
 
         if reason != "signal":
             self._risk_trade_count += 1
 
-    def _buy_back(self, code, row, date, target_pct=None, fixed_amount=None):
+    def _sell_from_lot(self, code, row, date, lot_idx, shares, reason, price_override=None):
+        """从指定 lot 卖出指定股数。返回 (实际卖出股数, 是否清仓)"""
+        pos = self.positions.get(code)
+        if not pos or pos["shares"] <= 0:
+            return 0, False
+
+        if not self._can_sell(row):
+            return 0, False
+
+        lots = pos.get("_lots", [])
+        if lot_idx >= len(lots):
+            return 0, False
+
+        lot = lots[lot_idx]
+        if lot["shares"] <= 0:
+            return 0, False
+
+        # 取整到100股（1手）
+        sell_shares = min(shares, lot["shares"])
+        sell_shares = (sell_shares // 100) * 100
+        # 如果该 lot 剩余 ≤ 100股，直接全卖
+        if lot["shares"] <= 100:
+            sell_shares = lot["shares"]
+        elif sell_shares <= 0:
+            return 0, False
+        # 卖出后 lot 剩余不足100股 → 全部卖出该 lot
+        elif 0 < lot["shares"] - sell_shares < 100:
+            sell_shares = lot["shares"]
+        if sell_shares <= 0:
+            return 0, False
+
+        price = price_override if price_override is not None else float(row["price"])
+        amount = sell_shares * price
+        commission = amount * self.risk["commission"]
+        self.cash += amount - commission
+
+        cost_total = lot["cost"] * sell_shares
+        pnl = amount - cost_total - commission
+
+        buy_date = lot.get("buy_date", date)
+        if pd.isna(buy_date):
+            hold_days = 0
+        else:
+            hold_days = (pd.to_datetime(date) - pd.to_datetime(buy_date)).days
+
+        self.trades.append(
+            TradeRecord(
+                date=str(date.date()),
+                code=code,
+                action="sell",
+                price=price,
+                shares=sell_shares,
+                amount=amount,
+                commission=commission,
+                pnl=pnl,
+                hold_days=hold_days,
+                reason=reason,
+                lot_buy_date=str(pd.Timestamp(buy_date).date()) if not pd.isna(buy_date) else str(date.date()),
+                lot_buy_price=round(lot["cost"], 2),
+            )
+        )
+
+        # 偏离度统计
+        buy_dev = pos.get("_buy_deviation")
+        if buy_dev is not None:
+            self._deviation_stats.append({
+                "code": code,
+                "buy_date": str(buy_date) if hasattr(buy_date, "date") else str(buy_date),
+                "sell_date": str(date.date()),
+                "buy_deviation_pct": round(buy_dev, 2),
+                "pnl": round(pnl, 2),
+                "is_win": pnl > 0,
+            })
+
+        lot["shares"] -= sell_shares
+        pos["shares"] -= sell_shares
+
+        # 清理已清空 lot
+        pos["_lots"] = [l for l in lots if l["shares"] > 0]
+
+        self._risk_trade_count += 1
+
+        if pos["shares"] <= 0:
+            del self.positions[code]
+            return sell_shares, True
+
+        # 重算 avg_cost
+        remaining_lots = pos["_lots"]
+        if remaining_lots:
+            total_cost = sum(l["shares"] * l["cost"] for l in remaining_lots)
+            total_shares = sum(l["shares"] for l in remaining_lots)
+            pos["avg_cost"] = total_cost / total_shares if total_shares > 0 else 0
+
+        return sell_shares, False
+
+    def _buy_back(self, code, row, date, target_pct=None, fixed_amount=None, reason=None):
         """回补/加仓：target_pct=原始仓位的百分比, fixed_amount=固定金额。
-        若两者都为 None 则默认 target_pct=0.30（兼容旧调用）。"""
+        若两者都为 None 则默认 target_pct=0.30（兼容旧调用）。
+        reason=传入时覆盖默认原因标签。"""
         pos = self.positions.get(code)
         if not pos:
+            return
+
+        # ── 涨跌停检查 ──
+        if not self._can_buy(row):
             return
 
         original_shares = pos.get("original_shares", pos["shares"])
@@ -948,36 +1221,68 @@ class BacktestEngine:
 
         commission_rate = self.risk["commission"]
 
+        # ── 最低现金检查 ──
+        min_cash = self.risk.get("min_cash_to_buy", 0)
+        if min_cash > 0 and self.cash < min_cash:
+            return
+
+        # ── 预算上限 = min(单票固定金额−当前持仓市值, 可用现金) ──
+        current_pos_value = pos["shares"] * price
+        fixed_per_stock = self.risk.get("fixed_per_stock")
+        if fixed_per_stock and fixed_per_stock > 0:
+            remaining_budget = max(0, fixed_per_stock - current_pos_value)
+        else:
+            total_equity = self._current_equity(date)
+            max_per_stock = self.risk.get("max_per_stock", 0.1)
+            remaining_budget = max(0, total_equity * max_per_stock - current_pos_value)
+        available_budget = min(remaining_budget, self.cash)
+        if available_budget <= 0:
+            return
+
         if fixed_amount and fixed_amount > 0:
-            budget = min(fixed_amount, self.cash)
+            budget = min(fixed_amount, available_budget)
             buy_back_shares = int(budget / (price * (1 + commission_rate)))
+            buy_back_shares = (buy_back_shares // 100) * 100
             if buy_back_shares <= 0:
                 return
             amount = buy_back_shares * price
             commission = amount * commission_rate
-            reason = "ma20_add_1pct"
+            reason = reason or "ma20_add_1pct"
         else:
             pct = target_pct or 0.30
             buy_back_shares = int(original_shares * pct)
+            buy_back_shares = (buy_back_shares // 100) * 100
+            if buy_back_shares <= 0:
+                return
+            # 按预算上限裁剪
+            max_budget_shares = int(available_budget / (price * (1 + commission_rate)))
+            max_budget_shares = (max_budget_shares // 100) * 100
+            buy_back_shares = min(buy_back_shares, max_budget_shares)
             if buy_back_shares <= 0:
                 return
             amount = buy_back_shares * price
             commission = amount * commission_rate
-            if amount + commission > self.cash:
-                buy_back_shares = int(self.cash / (price * (1 + commission_rate)))
-                if buy_back_shares <= 0:
-                    return
-                amount = buy_back_shares * price
-                commission = amount * commission_rate
             if target_pct is None or target_pct == 0.30:
-                reason = "ma5_recovery"
+                reason = reason or "ma5_recovery"
             elif target_pct >= 0.40:
-                reason = "ma20_recovery_4pct"
+                reason = reason or "ma20_recovery_4pct"
             else:
-                reason = "ma20_recovery_1pct"
+                reason = reason or "ma20_recovery_1pct"
 
         total_cost = amount + commission
         if total_cost > self.cash:
+            return
+
+        # 资金不够1手(100股)，记录虚拟买入
+        if buy_back_shares < 100:
+            self._virtual_buys.append({
+                "date": str(date.date()),
+                "code": code,
+                "price": price,
+                "affordable_shares": buy_back_shares,
+                "reason": "资金不足1手(100股)",
+                "budget": total_cost,
+            })
             return
 
         self.cash -= total_cost
@@ -987,6 +1292,10 @@ class BacktestEngine:
         new_total = old_total + amount
         pos["shares"] += buy_back_shares
         pos["avg_cost"] = new_total / pos["shares"] if pos["shares"] > 0 else price
+
+        # 记录独立的买入 lot（用于逐笔-10%止损）
+        lots = pos.setdefault("_lots", [])
+        lots.append({"shares": buy_back_shares, "cost": price, "buy_date": date, "original_shares": buy_back_shares, "profit_level": 0})
 
         self.trades.append(
             TradeRecord(
@@ -1000,6 +1309,41 @@ class BacktestEngine:
                 reason=reason,
             )
         )
+
+    # ---- 偏离度统计 ----
+
+    def get_deviation_summary(self) -> list:
+        """按偏离度区间汇总胜率和盈亏。区间: 0-10%, 10-20%, 20-30%, 30-40%, 40-50%, 50%+"""
+        if not self._deviation_stats:
+            return []
+
+        buckets = [
+            (0, 10), (10, 20), (20, 30), (30, 40), (40, 50), (50, float("inf"))
+        ]
+        result = []
+        for lo, hi in buckets:
+            if hi == float("inf"):
+                label = f"{lo}%以上"
+                entries = [e for e in self._deviation_stats if abs(e["buy_deviation_pct"]) >= lo]
+            else:
+                label = f"{lo}-{hi}%"
+                entries = [e for e in self._deviation_stats if lo <= abs(e["buy_deviation_pct"]) < hi]
+
+            total = len(entries)
+            wins = sum(1 for e in entries if e["is_win"])
+            win_rate = round(wins / total * 100, 1) if total > 0 else 0
+            total_pnl = round(sum(e["pnl"] for e in entries), 2)
+            avg_pnl = round(total_pnl / total, 2) if total > 0 else 0
+
+            result.append({
+                "偏离度区间": label,
+                "交易笔数": total,
+                "胜率%": win_rate,
+                "总盈亏": total_pnl,
+                "平均盈亏": avg_pnl,
+            })
+
+        return result
 
     # ---- 辅助 ----
 

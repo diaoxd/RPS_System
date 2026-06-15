@@ -1,0 +1,108 @@
+{
+  "策略大版本": "V5.2",
+  "策略小版本": 16,
+  "备份时间": "2026-06-15 17:47:24",
+  "参数": {
+    "min_weekly_gain": 0.12,
+    "max_weekly_gain": 0.35,
+    "enable_ma5_above_ma20": false,
+    "enable_ma60_up_cross": true,
+    "max_ma60_close_deviation": 0.5,
+    "ma20_3d_slope_threshold": -0.005,
+    "ma60_flat_threshold": 0.001,
+    "enable_path1_red_metal": true,
+    "enable_path3_quality_cross": true,
+    "enable_path4_four_cross": true,
+    "enable_blue_to_bull": true,
+    "stop_ma5_tolerance": 0.0,
+    "ma60_filter_threshold": 0.17,
+    "enable_red_defense": false,
+    "profit_tiers": [
+      [
+        1.1,
+        0.1
+      ],
+      [
+        1.2,
+        0.3
+      ],
+      [
+        1.4,
+        0.3
+      ],
+      [
+        2.0,
+        0.2
+      ]
+    ],
+    "red_ref_min_gain": 0.05,
+    "minco_ref_min_gain": 0.1,
+    "stop_ma5_pct": 0.3,
+    "stop_ma10_pct": 0.3,
+    "buyback_pct": 0.3,
+    "total_budget": 100000,
+    "first_entry_pct": 0.3,
+    "ma5_add_amount": 20000,
+    "ma10_add_amount": 30000,
+    "ma20_add_amount": 20000,
+    "ma5_buyback_amount": 20000,
+    "max_stock_price": 100,
+    "first_trail_pct": 0.07,
+    "add_stop_pct": 0.1,
+    "ma5_manage_pct": 0.3,
+    "min_cash_to_buy": 50000,
+    "initial_cash": 1000000,
+    "fixed_per_stock": 100000,
+    "first_entry_amount": 30000.0,
+    "commission": 0.00075,
+    "position_mgmt": true,
+    "lot_stop": false,
+    "weekly_risk_mode": false
+  },
+  "配置摘要": {
+    "version": "V5.2",
+    "买入条件": {
+      "周涨幅范围": "12%~35%",
+      "MA60偏离上限": "50%",
+      "股价上限": "100",
+      "路径1(红金属)": true,
+      "路径2(MA60上行穿越)": true,
+      "路径3(MA5+MA10双穿越)": true,
+      "路径4(四线全穿)": true,
+      "蓝转多": true
+    },
+    "买入过滤": {
+      "MA60偏离否决阈值": "17%"
+    },
+    "日线MA结构过滤": {
+      "MA60三日非降(走平阈值)": "0.1%",
+      "MA20>MA60": "是",
+      "MA20三日斜率下限": "-0.5%"
+    },
+    "V5.2分层仓位": {
+      "单票总预算": "100,000",
+      "首次买入": "30,000(30%)",
+      "MA5回调加仓": "20,000（最多1次，触发后切管理阶段）",
+      "MA10回调加仓": "30,000（最多1次，需F4+F5）",
+      "MA20回调加仓": "20,000（最多1次，需F4+F5）",
+      "MA5回补": "20,000"
+    },
+    "V5.2止损": {
+      "首次7%回撤": "卖30%（获利后红柱替代）",
+      "加仓止损": "-10%硬止损（获利后红柱替代）",
+      "MA5翻滚减仓": "周C<周MA5减30%",
+      "全清A": "蓝金属柱+蓝柱Open>首根周K O",
+      "全清B": "无蓝柱+周C<min(首根周K O,前一周C)"
+    },
+    "分拨止盈": [
+      "+10%卖10%",
+      "+20%卖30%",
+      "+40%卖30%",
+      "+100%卖20%"
+    ],
+    "资金管理": {
+      "最低买入现金": "50,000",
+      "首仓金额": "100,000"
+    }
+  }
+}
