@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>涨停回调模型 · 任务看板</title>
+<style>
+  :root{
+    --bg:#0f1117; --panel:#1a1e28; --panel2:#232838; --border:#2e3548;
+    --text:#e5e9f0; --muted:#8b93a7; --accent:#3b82f6;
+    --done:#22c55e; --doing:#f59e0b; --todo:#64748b; --block:#ef4444;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,"Microsoft YaHei",sans-serif;padding:24px;line-height:1.5}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{font-size:22px;margin-bottom:4px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+  /* 统计卡片 */
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:20px}
+  .stat{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+  .stat .num{font-size:26px;font-weight:700}
+  .stat .lbl{font-size:12px;color:var(--muted)}
+  /* 总进度 */
+  .overall{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:24px}
+  .bar{height:10px;background:var(--panel2);border-radius:6px;overflow:hidden}
+  .bar>i{display:block;height:100%;background:var(--accent);transition:width .3s}
+  .overall .meta{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-top:8px}
+  /* 阶段 */
+  .phase{margin-bottom:22px}
+  .phase-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .phase-head h2{font-size:16px}
+  .phase-head .pbar{flex:1;height:6px;background:var(--panel2);border-radius:4px;overflow:hidden}
+  .phase-head .pbar>i{display:block;height:100%;background:var(--accent)}
+  .phase-head .pct{font-size:12px;color:var(--muted);min-width:36px;text-align:right}
+  /* 任务卡 */
+  .tasks{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .task{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+  .task .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .task .id{font-size:12px;color:var(--muted);font-weight:600}
+  .task .title{font-size:14px;font-weight:600;margin-bottom:4px}
+  .task .desc{font-size:12px;color:var(--muted)}
+  .badge{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600;white-space:nowrap}
+  .b-done{background:rgba(34,197,94,.15);color:var(--done)}
+  .b-doing{background:rgba(245,158,11,.15);color:var(--doing)}
+  .b-todo{background:rgba(100,116,139,.2);color:var(--todo)}
+  .b-block{background:rgba(239,68,68,.15);color:var(--block)}
+  .note{font-size:11px;color:#c084fc;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📈 涨停回调买入模型 · 任务看板</h1>
+  <div class="sub">回测范围 2025.02 ~ 2026.09 · 本金 30w · 每天最多3只 · 更新于 2026-09-14</div>
+
+  <div class="stats" id="stats"></div>
+  <div class="overall">
+    <div class="bar"><i id="overallBar"></i></div>
+    <div class="meta"><span id="overallText"></span><span id="overallPct"></span></div>
+  </div>
+  <div id="phases"></div>
+</div>
+
+<script>
+// ==================== 任务数据（推进时更新此数组） ====================
+var TASKS = [
+  { phase:"0 数据预处理", items:[
+    {id:"0.1", title:"日线+换手率整合", desc:"复用 stock_daily_enhanced.pkl（MA/换手率已就绪）", status:"done"},
+    {id:"0.2", title:"1分钟→5/15/30/60聚合", desc:"读 1minute/*.txt(GBK)，resample 聚合，存 pickle", status:"doing", note:"写代码前先讲思路"},
+  ]},
+  { phase:"1 日线选股层", items:[
+    {id:"1.1", title:"涨停检测", desc:"主板≥9.8%；创业/北证>10%+上影<3%", status:"todo"},
+    {id:"1.2", title:"前11天涨停基因", desc:"1涨停或2连板", status:"todo"},
+    {id:"1.3", title:"回调三档识别", desc:"浅/中/深（MA5/10/20），破MA20剔除", status:"todo"},
+    {id:"1.4", title:"缩量判断", desc:"相对涨停/断板天量的一半", status:"todo"},
+    {id:"1.5", title:"量价前置过滤", desc:"上涨日量>MA5/60 + MA10/20双升", status:"todo"},
+  ]},
+  { phase:"2 分钟信号层", items:[
+    {id:"2.1", title:"分钟指标引擎", desc:"MACD/RSI/SKDJ/EXPMA/MA 多周期", status:"todo"},
+    {id:"2.2", title:"7.1~7.7 信号实现", desc:"60/30/15/5分钟 + 日线共7类金叉", status:"todo"},
+  ]},
+  { phase:"3 交易模拟", items:[
+    {id:"3.1", title:"买入执行", desc:"信号后下一根K线开盘价", status:"todo"},
+    {id:"3.2", title:"止损", desc:"跌破买入价5%", status:"todo"},
+    {id:"3.3", title:"止盈", desc:"涨停换手率逻辑（>10%+炸板出50%）", status:"todo", note:"剩余50%清仓时机待定"},
+    {id:"3.4", title:"仓位控制", desc:"30w/每天3只/信号分级4w~7w", status:"todo", note:"7.4/7.6/7.7仓位待定"},
+  ]},
+  { phase:"4 全量回测", items:[
+    {id:"4.1", title:"全量回测", desc:"2025.02~2026.09 全市场", status:"todo"},
+    {id:"4.2", title:"导出+统计", desc:"Excel/Redis/kline-web + 胜率统计", status:"todo"},
+  ]},
+  { phase:"5 任务看板", items:[
+    {id:"5.1", title:"看板搭建", desc:"本 HTML 看板", status:"done"},
+  ]},
+];
+
+// ==================== 渲染逻辑 ====================
+var ST = {done:"已完成", doing:"进行中", todo:"待办", block:"阻塞"};
+var CL = {done:"b-done", doing:"b-doing", todo:"b-todo", block:"b-block"};
+
+function render(){
+  var all = [];
+  TASKS.forEach(function(p){ all = all.concat(p.items); });
+  var cnt = {done:0, doing:0, todo:0, block:0};
+  all.forEach(function(t){ cnt[t.status]++; });
+
+  // 统计卡片
+  var statHTML = "";
+  [["done","已完成"],["doing","进行中"],["todo","待办"],["block","阻塞"]].forEach(function(k){
+    statHTML += '<div class="stat"><div class="num" style="color:var(--'+k[0]+')">'+cnt[k[0]]+'</div><div class="lbl">'+k[1]+'</div></div>';
+  });
+  document.getElementById("stats").innerHTML = statHTML;
+
+  // 总进度
+  var total = all.length;
+  var doneWeight = cnt.done + cnt.doing*0.5;
+  var pct = total ? Math.round(doneWeight/total*100) : 0;
+  document.getElementById("overallBar").style.width = pct+"%";
+  document.getElementById("overallText").textContent = "总进度 "+(cnt.done)+"/"+total+" 完成";
+  document.getElementById("overallPct").textContent = pct+"%";
+
+  // 阶段
+  var phHTML = "";
+  TASKS.forEach(function(p){
+    var d = p.items.filter(function(t){return t.status==="done"}).length;
+    var n = p.items.length;
+    var pp = n ? Math.round(d/n*100) : 0;
+    phHTML += '<div class="phase">'
+      + '<div class="phase-head"><h2>'+p.phase+'</h2>'
+      + '<div class="pbar"><i style="width:'+pp+'%"></i></div>'
+      + '<span class="pct">'+d+'/'+n+'</span></div>'
+      + '<div class="tasks">';
+    p.items.forEach(function(t){
+      phHTML += '<div class="task">'
+        + '<div class="top"><span class="id">'+t.id+'</span><span class="badge '+CL[t.status]+'">'+ST[t.status]+'</span></div>'
+        + '<div class="title">'+t.title+'</div>'
+        + '<div class="desc">'+t.desc+'</div>'
+        + (t.note ? '<div class="note">⚠ '+t.note+'</div>' : '')
+        + '</div>';
+    });
+    phHTML += '</div></div>';
+  });
+  document.getElementById("phases").innerHTML = phHTML;
+}
+render();
+</script>
+</body>
+</html>

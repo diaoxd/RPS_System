@@ -1,0 +1,203 @@
+===== none (pos=100000) =====
+改进开关: []
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_none.pkl
+
+完成：交易 472 笔，买入 267 次，期末现金 3160280，资金基数 3160278
+  订单 362 → 买入 267 次，峰值占用 2727618/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'资金不足': 32, '涨停买不进': 57, '同股重复': 6}
+  总盈亏 +2,160,278  收益率 +216.03%
+  胜率 59.7%（282/472）
+  平均单笔 +4,577  平均持有 7.6 天
+  卖出原因分布:
+reason
+到期平仓        2
+止损         66
+止盈50%     205
+破MA5清仓    199
+  信号分布:
+signal
+7.3.2    472
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_none.pkl
+--- 写 Redis: abl_none ---
+加载交易 472 笔
+Redis 写入完成: 252 只股票, 交易 472 笔
+  key 前缀: bt_trade_pullback_abl_none:{code6}
+  stock_list: bt_trade_pullback_abl_none:stock_list
+
+===== fake (pos=100000) =====
+改进开关: ['fake_stop']
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_fake.pkl
+
+完成：交易 432 笔，买入 257 次，期末现金 3127606，资金基数 3127608
+  订单 362 → 买入 257 次，峰值占用 2753926/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'资金不足': 42, '涨停买不进': 57, '同股重复': 6}
+  总盈亏 +2,127,608  收益率 +212.76%
+  胜率 68.3%（295/432）
+  平均单笔 +4,925  平均持有 8.7 天
+  卖出原因分布:
+reason
+到期平仓        2
+止损         84
+止盈50%     175
+破MA5清仓    171
+  信号分布:
+signal
+7.3.2    432
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_fake.pkl
+--- 写 Redis: abl_fake ---
+加载交易 432 笔
+Redis 写入完成: 245 只股票, 交易 432 笔
+  key 前缀: bt_trade_pullback_abl_fake:{code6}
+  stock_list: bt_trade_pullback_abl_fake:stock_list
+
+===== dynamic (pos=200000) =====
+改进开关: ['dynamic_pos']
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_dynamic.pkl
+
+完成：交易 526 笔，买入 298 次，期末现金 3455794，资金基数 3455795
+  订单 362 → 买入 298 次，峰值占用 2800000/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'涨停买不进': 57, '同股重复': 7}
+  总盈亏 +2,455,794  收益率 +245.58%
+  胜率 57.8%（304/526）
+  平均单笔 +4,669  平均持有 7.5 天
+  卖出原因分布:
+reason
+到期平仓        2
+止损         74
+止盈50%     228
+破MA5清仓    222
+  信号分布:
+signal
+7.3.2    526
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_dynamic.pkl
+--- 写 Redis: abl_dynamic ---
+加载交易 526 笔
+Redis 写入完成: 280 只股票, 交易 526 笔
+  key 前缀: bt_trade_pullback_abl_dynamic:{code6}
+  stock_list: bt_trade_pullback_abl_dynamic:stock_list
+
+===== weekly (pos=100000) =====
+改进开关: ['weekly_filter']
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_weekly.pkl
+
+完成：交易 356 笔，买入 200 次，期末现金 2941770，资金基数 2941771
+  订单 362 → 买入 200 次，峰值占用 2126542/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'周线MA20>MA10': 90, '涨停买不进': 57, '同股重复': 4, '资金不足': 11}
+  总盈亏 +1,941,771  收益率 +194.18%
+  胜率 60.1%（214/356）
+  平均单笔 +5,454  平均持有 7.7 天
+  卖出原因分布:
+reason
+止损         45
+止盈50%     156
+破MA5清仓    155
+  信号分布:
+signal
+7.3.2    356
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_weekly.pkl
+--- 写 Redis: abl_weekly ---
+加载交易 356 笔
+Redis 写入完成: 191 只股票, 交易 356 笔
+  key 前缀: bt_trade_pullback_abl_weekly:{code6}
+  stock_list: bt_trade_pullback_abl_weekly:stock_list
+
+===== zhaban (pos=100000) =====
+改进开关: ['zhaban_filter']
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_zhaban.pkl
+
+完成：交易 419 笔，买入 237 次，期末现金 2915133，资金基数 2915134
+  订单 362 → 买入 237 次，峰值占用 2532279/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'2连板次日炸板': 40, '资金不足': 22, '涨停买不进': 57, '同股重复': 6}
+  总盈亏 +1,915,133  收益率 +191.51%
+  胜率 60.1%（252/419）
+  平均单笔 +4,571  平均持有 7.3 天
+  卖出原因分布:
+reason
+到期平仓        2
+止损         58
+止盈50%     182
+破MA5清仓    177
+  信号分布:
+signal
+7.3.2    419
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_zhaban.pkl
+--- 写 Redis: abl_zhaban ---
+加载交易 419 笔
+Redis 写入完成: 222 只股票, 交易 419 笔
+  key 前缀: bt_trade_pullback_abl_zhaban:{code6}
+  stock_list: bt_trade_pullback_abl_zhaban:stock_list
+
+===== all (pos=200000) =====
+改进开关: ['fake_stop', 'dynamic_pos', 'weekly_filter', 'zhaban_filter']
+加载信号 + 日线 ...
+  [过滤] 仅保留信号 ['7.3.2']，剩 362 条
+  主买入信号 362 条
+加载分钟数据（60/15）...
+加载周线数据（周线MA10/MA20过滤用）...
+解析买入价 ...
+  可交易订单 362 条，解析失败 0 条
+  资金曲线 3534 个交易日 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\equity_curve_all.pkl
+
+完成：交易 300 笔，买入 180 次，期末现金 3070184，资金基数 3070184
+  订单 362 → 买入 180 次，峰值占用 1800000/1000000.0
+  跳过原因（按信号）:
+    7.3.2: {'周线MA20>MA10': 90, '2连板次日炸板': 30, '涨停买不进': 57, '同股重复': 5}
+  总盈亏 +2,070,184  收益率 +207.02%
+  胜率 67.7%（203/300）
+  平均单笔 +6,901  平均持有 8.3 天
+  卖出原因分布:
+reason
+止损         61
+止盈50%     120
+破MA5清仓    119
+  信号分布:
+signal
+7.3.2    300
+  已保存 → c:\tool\RPS市场分析系统\bt_framework\examples\strategies\limit_up_pullback\backtest\trades_all.pkl
+--- 写 Redis: abl_all ---
+加载交易 300 笔
+Redis 写入完成: 171 只股票, 交易 300 笔
+  key 前缀: bt_trade_pullback_abl_all:{code6}
+  stock_list: bt_trade_pullback_abl_all:stock_list
+
+===== ALL DONE =====
