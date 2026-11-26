@@ -22,6 +22,7 @@
                 <div id="search-results" style="position: absolute; top: 100%; left: 0; width: 200px; background-color: #1f2937; border: 1px solid #4B5563; border-radius: 4px; max-height: 300px; overflow: hidden; display: none; z-index: 20; margin-top: 4px;">
                 </div>
             </div>
+            <span id="current-stock-info" style="margin-left:12px; color:#ffaa00; font-weight:bold; font-size:15px; white-space:nowrap;">未加载</span>
             <button id="btn-5min">5分钟</button>
             <button id="btn-15min">15分钟</button>
             <button id="btn-30min">30分钟</button>
@@ -35,11 +36,39 @@
             <button id="btn-refresh">刷新</button>
             <div style="width: 10px;"></div>
             <button id="btn-backtest-toggle" style="padding: 4px 12px; background-color: #166534; color: #22c55e; border: 1px solid #22c55e; border-radius: 4px; cursor: pointer; font-size: 13px;" title="显示/隐藏回测买卖点">回测</button>
+            <select id="strategy-select" style="padding: 3px 6px; background-color: #1a365d; color: #ffaa00; border: 1px solid #ffaa00; border-radius: 4px; cursor: pointer; font-size: 12px;" title="选择回测策略">
+                <option value="limit_up_pullback_v12" selected>涨停回调 V12（只做破下沿站上0.192）</option>
+                <option value="limit_up_pullback_v11">涨停回调 V11（日线MA60乖离率区间过滤）</option>
+                <option value="limit_up_pullback_v10b">涨停回调 V10b（减半优先+炸板过滤）</option>
+                <option value="limit_up_pullback_v10">涨停回调 V10（定额分档止盈+回落减半）</option>
+                <option value="limit_up_pullback_v8">涨停回调买入模型 v8（日线SKDJ金叉）</option>
+                <option value="limit_up_pullback_v9">涨停回调买入模型 v9（SKDJ金叉+锚点箱体下沿）</option>
+                <option value="limit_up_pullback_v9_1">涨停回调买入模型 v9.1（突破0.382/破下沿0.192）</option>
+                <option value="limit_up_pullback_a">涨停回调 A组（锚点收盘&gt;MA20且&gt;MA60）</option>
+                <option value="limit_up_pullback_v9_tp">涨停回调 v9新止盈（保本分档移动止盈）</option>
+                <option value="wmhold4_loss">周线策略(wmhold4_loss) — 亏损交易</option>
+                <option value="limit_up_pullback_v1">涨停回调买入模型 v1（全信号）</option>
+                <option value="limit_up_pullback_v2">涨停回调买入模型 v2（7.3）</option>
+                <option value="limit_up_pullback_v3">涨停回调买入模型 v3（7.3独立·15w·追高过滤）</option>
+                <option value="limit_up_pullback_v4_731">涨停回调 7.3.1（价&lt;MA60·5w）</option>
+                <option value="limit_up_pullback_v4_732">涨停回调 7.3.2（价∈MA60~20·10w·每日5只·100w·最高价回落5%）</option>
+                <option value="limit_up_pullback_v4_733">涨停回调 7.3.3（价&gt;MA20·5w·每日5只·100w·无追高过滤）</option>
+                <option value="rpsmetal_v2">不相邻红金属柱V2</option>
+                <option value="metal">金属V3</option>
+                <option value="v4">V4日线</option>
+                <option value="weekly_golden">周线金叉60/30</option>
+            </select>
         </div>
         <div style="position: relative; width: 100%; flex: 1; overflow: hidden; display: flex; flex-direction: column;">
             <div style="position: relative; width: 100%; flex: 1; overflow: hidden;">
                 <canvas id="klineCanvas"></canvas>
-                
+
+                <div id="trade-nav" style="position: absolute; top: 8px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 6px; background-color: rgba(31, 41, 55, 0.92); border: 1px solid #4B5563; border-radius: 6px; padding: 3px 8px; z-index: 15; pointer-events: auto;">
+                    <button id="btn-trade-prev" style="padding: 2px 10px; background-color: #1f2937; color: #60a5fa; border: 1px solid #374151; border-radius: 4px; cursor: pointer; font-size: 12px;" title="上一笔（PageUp）">◀ 上一笔</button>
+                    <span id="trade-nav-info" style="color: #ffaa00; font-size: 12px; font-weight: bold; white-space: nowrap;">第 1 / 1 笔</span>
+                    <button id="btn-trade-next" style="padding: 2px 10px; background-color: #1f2937; color: #60a5fa; border: 1px solid #374151; border-radius: 4px; cursor: pointer; font-size: 12px;" title="下一笔（PageDown）">下一笔 ▶</button>
+                </div>
+
                 <button id="btn-macd-lines" style="position: absolute; top: 85%; left: 10px; padding: 2px 8px; font-size: 12px; z-index: 10; display: none; background-color: #1a365d;">线</button>
                 
                 <button id="btn-volume-stats" style="position: absolute; top: 95%; left: 10px; padding: 2px 8px; font-size: 12px; z-index: 10; display: none; background-color: #1a365d;">统计</button>
@@ -59,24 +88,34 @@
                 <div id="indicator-buttons" style="display: flex; gap: 1px; margin-right: 15px;">
                     <button id="btn-indicator-volume" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #60a5fa; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">成交量</button>
                     <button id="btn-indicator-ma" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #fbbf24; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">MA</button>
+                    <button id="btn-indicator-expma" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #ff9800; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">EXPMA</button>
                     <button id="btn-indicator-boll" class="indicator-btn" style="padding: 1px 6px; background-color: #1f2937; color: #a855f7; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">BOLL</button>
                     <button id="btn-indicator-macd" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #a855f7; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">MACD</button>
                     <button id="btn-indicator-kdj" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #22c55e; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">KDJ</button>
+                    <button id="btn-indicator-skdj" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #ffd700; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;" title="慢速随机指标（K白/D黄实线，核对回测金叉买点）">SKDJ</button>
                     <button id="btn-indicator-wr" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #f97316; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">WR</button>
                     <button id="btn-indicator-rsi" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #ff9800; border: 1px solid #374151; border-radius: 3px; cursor: pointer; font-size: 11px;">RSI</button>
                     <span style="color: #4b5563; margin: 0 2px;">|</span>
                     <button id="btn-indicator-protadj" class="indicator-btn" style="padding: 1px 6px; background-color: #b8860b; color: #FFD700; border: 1px solid #FFD700; border-radius: 3px; cursor: pointer; font-size: 11px;" title="让利修正_日线（新版HHVBARS）">让利修正</button>
                     <button id="btn-indicator-oldprotadj" class="indicator-btn" style="padding: 1px 6px; background-color: #006064; color: #00E5FF; border: 1px solid #00E5FF; border-radius: 3px; cursor: pointer; font-size: 11px;" title="旧版PROT_ADJ（状态机版）">旧版PROT_ADJ</button>
+                    <span style="color: #4b5563; margin: 0 2px;">|</span>
+                    <button id="btn-weekly-rule" class="indicator-btn" style="padding: 1px 6px; background-color: #1a365d; color: #ffaa00; border: 1px solid #ffaa00; border-radius: 3px; cursor: pointer; font-size: 11px;" title="周线规则：红=做多区间 蓝=做空区间">周线规则</button>
                 </div>
-                <div id="indicator-content" style="flex: 1; display: flex; align-items: center; gap: 20px; overflow: hidden;"></div>
+                <div id="indicator-content" style="flex: 1; display: flex; align-items: center; gap: 8px; overflow: hidden;"></div>
             </div>
         </div>
     </div>
 
-    <script defer src="js/core/kline-api.js?v=2"></script>
+    <!-- 策略管理器：动态加载策略+股票列表 -->
+    <script>
+        var BACKTEST_STRATEGY = 'limit_up_pullback_v12';
+    </script>
+    <script defer src="js/core/kline-api.js?v=7"></script>
     <script defer src="js/data/stock-name-dictionary.js"></script>
-    <script defer src="js/data/backtest-trades.js?v=20260516113355"></script>
-    <script defer src="js/data/strategy-b-stocks.js"></script>
+    <script defer src="js/data/strategy-b-stocks.js?v=20260918232226"></script>
+    <script defer src="js/data/backtest-trades.js?v=20261126202900"></script>
+    <script defer src="js/data/limit-up-candidates.js?v=20261020"></script>
+    <script defer src="js/data/strategy-manager.js?v=20260918232226"></script>
     <script defer src="js/data/block-rps-data.js"></script>
     <script defer src="js/data/turnover-data.js"></script>
 
@@ -103,21 +142,73 @@
     <script async src="js/tools/gap-detection.js"></script>
     <script async src="js/indicators/volume-indicator.js"></script>
     <script async src="js/indicators/macd-indicator.js"></script>
-    <script async src="js/indicators/ma-indicator.js?v=2"></script>
+    <script async src="js/indicators/ma-indicator.js?v=3"></script>
+    <script async src="js/indicators/expma-indicator.js?v=1"></script>
     <script async src="js/indicators/boll-indicator.js"></script>
-    <script async src="js/indicators/kdj-indicator.js"></script>
+    <script async src="js/indicators/kdj-indicator.js?v=1"></script>
+    <script async src="js/indicators/skdj-indicator.js?v=3"></script>
     <script async src="js/indicators/wr-indicator.js"></script>
-    <script async src="js/indicators/rsi-indicator.js"></script>
+    <script async src="js/indicators/rsi-indicator.js?v=20261104"></script>
+    <script async src="js/indicators/weekly-rule-indicator.js"></script>
     <script async src="js/tools/volume-statistics.js"></script>
-    <script async src="js/tools/crosshair.js"></script>
+    <script async src="js/tools/crosshair.js?v=9"></script>
 
-    <script defer src="js/overlays/backtest-overlay.js?v=5"></script>
+    <script defer src="js/overlays/backtest-overlay.js?v=20261126"></script>
     <script defer src="js/overlays/limit-up-box-overlay.js?v=2"></script>
+    <script defer src="js/overlays/first-limitup-ma-overlay.js?v=1"></script>
+    <script defer src="js/overlays/monthly-breakout-overlay.js?v=2"></script>
 
-    <script defer src="js/core/kline-chart.js?v=6"></script>
-    
-    <script defer src="js/ui/stock-search.js"></script>
-    <script defer src="js/ui/stock-list.js"></script>
+    <!-- KLine-Chart split modules (load order matters) -->
+    <script defer src="js/core/kline-chart-core.js?v=20261114"></script>
+    <script defer src="js/core/kline-chart-ui.js?v=1"></script>
+    <script defer src="js/core/kline-chart-data.js?v=20261114"></script>
+    <script defer src="js/core/kline-chart-indicators.js?v=20261114b"></script>
+    <script defer src="js/core/kline-chart-zoom.js?v=20261104"></script>
+    <script defer src="js/core/kline-chart-render.js?v=20261107"></script>
+    <script defer src="js/core/kline-chart-candles.js?v=20261114b"></script>
+    <script defer src="js/core/kline-chart-events.js?v=20261121"></script>
+    <script defer src="js/core/kline-chart-toggles.js?v=20261114"></script>
+    <script defer src="js/core/kline-chart-protadj.js?v=1"></script>
+    <script defer src="js/core/kline-chart-dialogs-base.js?v=2"></script>
+    <script defer src="js/core/kline-chart-dialogs-indicators.js?v=1"></script>
+    <script defer src="js/core/kline-chart-dialogs-ma-boll-vol.js?v=2"></script>
+    <script defer src="js/core/kline-chart-drawtools.js?v=1"></script>
+    <script defer src="js/core/kline-chart-globals.js?v=1"></script>
+    <script defer src="js/core/kline-chart-bootstrap.js?v=1"></script>
+
+    <script defer src="js/ui/stock-search.js?v=20261125"></script>
+    <script defer src="js/ui/stock-list.js?v=20261125"></script>
+
+    <script>
+    // ===== 多笔交易导航（上一笔/下一笔）=====
+    function navigateTrade(delta) {
+        if (!window.klineChartInstance) return;
+        var idx = window.klineChartInstance._currentTradeIdx;
+        if (idx === undefined || idx === null) idx = 0;
+        window.klineChartInstance.jumpToTrade(idx + delta);
+    }
+    (function () {
+        function bindButtons() {
+            var prevBtn = document.getElementById('btn-trade-prev');
+            var nextBtn = document.getElementById('btn-trade-next');
+            if (prevBtn) prevBtn.addEventListener('click', function () { navigateTrade(-1); });
+            if (nextBtn) nextBtn.addEventListener('click', function () { navigateTrade(1); });
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', bindButtons);
+        } else {
+            bindButtons();
+        }
+        // 键盘快捷键：PageUp=上一笔，PageDown=下一笔（左右箭头保留给十字光标逐根移动）
+        window.addEventListener('keydown', function (e) {
+            var tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+            if (e.key !== 'PageUp' && e.key !== 'PageDown') return;
+            e.preventDefault();
+            navigateTrade(e.key === 'PageUp' ? -1 : 1);
+        });
+    })();
+    </script>
 
     <div id="confirm-dialog-overlay" class="confirm-dialog-overlay">
         <div class="confirm-dialog">
@@ -307,11 +398,11 @@
                 <input type="color" id="ma-color-60" class="macd-settings-input" style="width: 60px; padding: 2px; flex: none;" value="#3b82f6">
             </div>
             <div class="macd-settings-row">
-                <input type="checkbox" id="ma-enabled-120" class="macd-settings-checkbox" checked>
-                <label class="macd-settings-label">MA120周期：</label>
-                <input type="number" id="ma-120" class="macd-settings-input" style="width: 60px; flex: none;" min="1" value="120">
+                <input type="checkbox" id="ma-enabled-100" class="macd-settings-checkbox" checked>
+                <label class="macd-settings-label">MA100周期：</label>
+                <input type="number" id="ma-100" class="macd-settings-input" style="width: 60px; flex: none;" min="1" value="100">
                 <label class="macd-settings-label">颜色：</label>
-                <input type="color" id="ma-color-120" class="macd-settings-input" style="width: 60px; padding: 2px; flex: none;" value="#f97316">
+                <input type="color" id="ma-color-100" class="macd-settings-input" style="width: 60px; padding: 2px; flex: none;" value="#f97316">
             </div>
             <div class="macd-settings-row">
                 <input type="checkbox" id="ma-enabled-250" class="macd-settings-checkbox" checked>
@@ -447,6 +538,27 @@
                     if (typeof klineChartInstance !== 'undefined' && klineChartInstance) {
                         klineChartInstance.requestRender();
                     }
+                }
+            });
+        }
+
+        // 周线规则开关
+        var weeklyRuleBtn = document.getElementById('btn-weekly-rule');
+        if (weeklyRuleBtn) {
+            weeklyRuleBtn.addEventListener('click', function() {
+                if (typeof klineChartInstance !== 'undefined' && klineChartInstance && klineChartInstance.weeklyRule) {
+                    klineChartInstance.weeklyRule.enabled = !klineChartInstance.weeklyRule.enabled;
+                    if (klineChartInstance.weeklyRule.enabled) {
+                        weeklyRuleBtn.style.backgroundColor = '#ffaa00';
+                        weeklyRuleBtn.style.color = '#1a1a2e';
+                        weeklyRuleBtn.style.borderColor = '#ffcc00';
+                    } else {
+                        weeklyRuleBtn.style.backgroundColor = '#1a365d';
+                        weeklyRuleBtn.style.color = '#ffaa00';
+                        weeklyRuleBtn.style.borderColor = '#ffaa00';
+                    }
+                    localStorage.setItem('weeklyRuleEnabled', klineChartInstance.weeklyRule.enabled);
+                    klineChartInstance.requestRender();
                 }
             });
         }

@@ -45,21 +45,23 @@ CAPITAL = 300000          # 本金
 MIN_AMOUNT = 30000        # 资金无限模式下每只股固定买入金额（假设都满足3万）
 MAX_DAILY = 3             # 每天最多买3只
 FEE = 0.001               # 手续费单边千分之一
-SELL_RULE = "v12_baseline"   # 卖出规则子策略（见 sell_rules/ 注册表）：v12_baseline / ma10_clear / v12b_partial
+SELL_RULE = "v12c_upper_shadow"   # 卖出规则子策略（见 sell_rules/ 注册表）：v12_baseline / ma10_clear / v12b_partial / v12c_upper_shadow
 CASH_BUFFER = 0.10        # 动态仓位：每次买入留10%现金缓冲，不一次打光
 WIN_DAYS = 15             # 锚点后回调窗口交易日数（⑤跌破MA20清仓的观察窗口）
 MA_DEVIATION_MAX = 0.30   # 买入价相对周线均线最大向上偏离：price > min(周MA20,周MA60)×1.30 不买
 # 日线MA60乖离率区间过滤（V11 新增，替代旧「锚点前11天最低偏离」口径）
 ANCHOR_MA60_MIN = 0.10    # 锚点乖离率下界：锚点日收盘/日线MA60-1 ≥ 10%
 ANCHOR_MA60_MAX = 0.30    # 锚点乖离率上界：锚点日收盘/日线MA60-1 ≤ 30%
-BUY_MA60_MIN = 0.10       # 买入乖离率下界：买入日收盘/日线MA60-1 ≥ 10%
+BUY_MA60_MIN = 0.10       # 买入乖离率下界：已关闭（条件单买入价r192本就偏低，误杀严重）
 BUY_MA60_MAX = 0.20       # 买入乖离率上界：买入日收盘/日线MA60-1 ≤ 20%
+WEEKLY_HIGH_THRESHOLD = 0.50   # 周线高位排除：锚点日往前10周，周线最高/最低涨幅 > 50% → 排除（防高位接盘）
 
 # 改进开关（main 里根据 argv[5] 覆盖）：
 #   fake_stop=假止盈剔除, dynamic_pos=动态仓位, weekly_filter=周线MA20>MA10排除,
 #   zhaban_filter=2连板次日炸板排除, ma_deviation_filter=买入价偏离周线均线>30%排除,
-#   anchor_deviation_filter=锚点乖离率10-30%过滤, buy_ma60_filter=买入乖离率10-20%过滤
-ENABLE = {"fake_stop": True, "dynamic_pos": True, "weekly_filter": False, "zhaban_filter": True, "ma_deviation_filter": False, "anchor_deviation_filter": True, "buy_ma60_filter": True}
+#   anchor_deviation_filter=锚点乖离率10-30%过滤, buy_ma60_filter=买入乖离率10-20%过滤,
+#   ma10_dead_ma20=买入日MA10死叉MA20排除, weekly_high_exclude=锚点前10周涨>50%排除
+ENABLE = {"fake_stop": True, "dynamic_pos": True, "weekly_filter": False, "zhaban_filter": True, "ma_deviation_filter": False, "anchor_deviation_filter": False, "buy_ma60_filter": True, "ma10_dead_ma20": True, "weekly_high_exclude": True}
 UNLIMITED = False   # 资金无限模式：所有信号都做（去掉每日上限/资金约束，只留涨停买不进）
 
 
@@ -166,7 +168,8 @@ def main():
             mapping = {"fake": "fake_stop", "dynamic": "dynamic_pos",
                        "weekly": "weekly_filter", "zhaban": "zhaban_filter",
                        "dev": "ma_deviation_filter", "anchor": "anchor_deviation_filter",
-                       "buym60": "buy_ma60_filter"}
+                       "buym60": "buy_ma60_filter", "ma10dead": "ma10_dead_ma20",
+                       "weeklyhigh": "weekly_high_exclude"}
             for k in ENABLE:
                 ENABLE[k] = False
             for f in imp_flags:
@@ -219,11 +222,19 @@ def main():
     orders = []  # (buy_date, buy_time, code, signal, level, buy_price)
     resolve_fail = {}   # 信号 → 解析失败数（无下一根K线/价格无效）
     for _, r in sig.iterrows():
-        res = resolve_buy(r["code"], r["level"], r["signal_time"], min60, min15, daily_map)
-        if res is None or (not np.isfinite(res[0]) or res[0] <= 0):
-            resolve_fail[r["signal"]] = resolve_fail.get(r["signal"], 0) + 1
-            continue
-        price, ts = res
+        # 条件单信号：成交价由 signal_engine 预计算（buy_price 列），买入日=成交日
+        if r["signal"] == "破0.192条件单" and pd.notna(r.get("buy_price")):
+            price = float(r["buy_price"])
+            ts = pd.Timestamp(r["signal_time"])
+            if not np.isfinite(price) or price <= 0:
+                resolve_fail[r["signal"]] = resolve_fail.get(r["signal"], 0) + 1
+                continue
+        else:
+            res = resolve_buy(r["code"], r["level"], r["signal_time"], min60, min15, daily_map)
+            if res is None or (not np.isfinite(res[0]) or res[0] <= 0):
+                resolve_fail[r["signal"]] = resolve_fail.get(r["signal"], 0) + 1
+                continue
+            price, ts = res
         buy_date = ts.normalize()
         orders.append((buy_date, ts, r["code"], r["signal"], r["level"], price, r.get("gene", ""), r["limit_date"],
                        r.get("limit_count"), r.get("zhaban_count")))
@@ -327,7 +338,7 @@ def main():
                             if a_dev < ANCHOR_MA60_MIN or a_dev > ANCHOR_MA60_MAX:
                                 bump(sig_name, "锚点乖离率超界")
                                 continue
-            # 买入乖离率过滤：买入日收盘/日线MA60-1 ∈ [10%,20%]，超界剔除（防低位接飞刀/高位追高）
+            # 买入乖离率过滤：买入日收盘/日线MA60-1 ≤ 20%（防高位追高）。下限已关闭（条件单买入价r192本就偏低）
             if ENABLE["buy_ma60_filter"]:
                 ddf4 = daily_map.get(code)
                 if ddf4 is not None:
@@ -336,8 +347,33 @@ def main():
                         b_ma60 = ddf4.iloc[bdi]["ma60"]
                         if pd.notna(b_ma60) and b_ma60 > 0:
                             b_dev = price / b_ma60 - 1
-                            if b_dev < BUY_MA60_MIN or b_dev > BUY_MA60_MAX:
+                            if b_dev > BUY_MA60_MAX:
                                 bump(sig_name, "买入乖离率超界")
+                                continue
+            # 买入日均线过滤：MA10 < MA20（中期死叉）→ 排除（防接飞刀）
+            if ENABLE["ma10_dead_ma20"]:
+                ddf5 = daily_map.get(code)
+                if ddf5 is not None:
+                    bdi = daily_idx.get(code, {}).get(day)
+                    if bdi is not None:
+                        b_ma10 = ddf5.iloc[bdi]["ma10"]
+                        b_ma20 = ddf5.iloc[bdi]["ma20"]
+                        if pd.notna(b_ma10) and pd.notna(b_ma20) and b_ma10 < b_ma20:
+                            bump(sig_name, "MA10死叉MA20")
+                            continue
+            # 周线高位排除：锚点日往前10周，周线最高/最低涨幅 > 50% → 排除（防高位接盘）
+            if ENABLE["weekly_high_exclude"]:
+                ddf6 = daily_map.get(code)
+                if ddf6 is not None:
+                    ai = daily_idx.get(code, {}).get(pd.Timestamp(limit_date))
+                    if ai is not None:
+                        we_pos = ddf6.index[(ddf6["is_week_end"]) & (ddf6["date"] <= pd.Timestamp(limit_date))].tolist()
+                        if len(we_pos) >= 10:
+                            seg = ddf6.iloc[we_pos[-10]:ai + 1]
+                            wh = seg["week_high"].max()
+                            wl = seg["week_low"].min()
+                            if pd.notna(wh) and pd.notna(wl) and wl > 0 and wh / wl - 1 > WEEKLY_HIGH_THRESHOLD:
+                                bump(sig_name, "周线高位")
                                 continue
             # 仓位：资金无限(每只固定3万) vs 动态分配 vs 原版复利
             if UNLIMITED:
@@ -367,7 +403,7 @@ def main():
             li = daily_idx.get(code, {}).get(pd.Timestamp(limit_date))
             ma20_deadline = dts[li + WIN_DAYS] if (li is not None and li + WIN_DAYS < len(dts)) else None
             positions[buy_id] = {
-                "code": code, "signal": sig_name, "level": level, "gene": gene,
+                "buy_id": buy_id, "code": code, "signal": sig_name, "level": level, "gene": gene,
                 "limit_count": limit_count, "zhaban_count": zhaban_count,
                 "limit_date": limit_date, "ma20_deadline": ma20_deadline,
                 "buy_date": day, "buy_time": buy_time, "buy_price": price, "amount": amt,
@@ -417,7 +453,7 @@ def main():
             realized_profit += profit
             equity = capital + realized_profit
             trades.append({
-                "code": code, "signal": pos["signal"], "level": pos["level"], "gene": pos.get("gene", ""),
+                "buy_id": pos["buy_id"], "code": code, "signal": pos["signal"], "level": pos["level"], "gene": pos.get("gene", ""),
                 "limit_count": pos.get("limit_count"), "zhaban_count": pos.get("zhaban_count"),
                 "buy_date": pos["buy_date"], "buy_time": pos["buy_time"], "buy_price": round(pos["buy_price"], 3),
                 "sell_date": day, "sell_price": round(float(price), 3),
@@ -468,7 +504,7 @@ def main():
                                 total_invested += amt * (1 + FEE)
                                 buy_id += 1
                                 positions[buy_id] = {
-                                    "code": code, "signal": w["signal"], "level": w["level"], "gene": w["gene"],
+                                    "buy_id": buy_id, "code": code, "signal": w["signal"], "level": w["level"], "gene": w["gene"],
                                     "limit_count": w["limit_count"], "zhaban_count": w["zhaban_count"],
                                     "limit_date": w["limit_date"], "ma20_deadline": None,
                                     "buy_date": day, "buy_time": None, "buy_price": buy_px, "amount": amt,
@@ -510,7 +546,7 @@ def main():
         realized_profit += profit
         equity = capital + realized_profit
         trades.append({
-            "code": code, "signal": pos["signal"], "level": pos["level"],
+            "buy_id": pos["buy_id"], "code": code, "signal": pos["signal"], "level": pos["level"],
             "limit_count": pos.get("limit_count"), "zhaban_count": pos.get("zhaban_count"),
             "buy_date": pos["buy_date"], "buy_time": pos["buy_time"], "buy_price": round(pos["buy_price"], 3),
             "sell_date": last_day, "sell_price": round(float(price), 3),
@@ -541,25 +577,34 @@ def main():
         for s in sorted(skip_stats):
             print(f"    {s}: {skip_stats[s]}")
     if len(td):
-        win = td[td["profit"] > 0]
         total_profit = td["profit"].sum()
         denom = total_invested if UNLIMITED else capital
         denom_label = f"实际投入{total_invested:,.0f}" if UNLIMITED else f"本金{capital:,.0f}"
         print(f"  总盈亏 {total_profit:+,.0f}  收益率 {total_profit/denom:+.2%}（分母：{denom_label}）")
-        print(f"  胜率 {len(win)/len(td):.1%}（{len(win)}/{len(td)}）")
-        print(f"  平均单笔 {td['profit'].mean():+,.0f}  平均持有 {td['hold_days'].mean():.1f} 天")
+        # 按完整买入（buy_id 聚合）统计整体胜率/盈亏比
+        buy_profit = td.groupby("buy_id")["profit"].sum()
+        n_buy = len(buy_profit)
+        win_buy = int((buy_profit > 0).sum())
+        print(f"  按完整买入：{n_buy} 次，胜率 {win_buy/n_buy:.1%}（{win_buy}/{n_buy}）")
+        wp = buy_profit[buy_profit > 0]; lp = buy_profit[buy_profit <= 0]
+        if len(wp) and len(lp):
+            print(f"    盈利平均 {wp.mean():+,.0f} / 亏损平均 {lp.mean():+,.0f} / 盈亏比 {wp.mean()/abs(lp.mean()):.2f}")
+        print(f"    平均每次买入 {buy_profit.mean():+,.0f}")
+        win = td[td["profit"] > 0]
+        print(f"  按卖出笔（参考）：{len(td)} 笔，胜率 {len(win)/len(td):.1%}，平均单笔 {td['profit'].mean():+,.0f}  平均持有 {td['hold_days'].mean():.1f} 天")
         print("  卖出原因分布:")
         print(td.groupby("reason").size().to_string())
         print("  信号分布:")
         print(td.groupby("signal").size().to_string())
         if "limit_count" in td.columns and len(td):
-            g = td.groupby("limit_count")
+            bdf = td.groupby("buy_id").agg(profit=("profit", "sum"), limit_count=("limit_count", "first")).reset_index()
+            g = bdf.groupby("limit_count")
             cnt = g.size()
             wr = g["profit"].apply(lambda s: (s > 0).mean())
             tot = g["profit"].sum()
-            print("  按锚点前11天涨停数分组:")
+            print("  按锚点前11天涨停数分组(完整买入):")
             for k in sorted(cnt.index):
-                print(f"    涨停数={k}: 笔数{cnt[k]} 胜率{wr[k]:.1%} 盈亏{tot[k]:+,.0f}")
+                print(f"    涨停数={k}: 次数{cnt[k]} 胜率{wr[k]:.1%} 盈亏{tot[k]:+,.0f}")
     print(f"  已保存 → {OUT}")
 
 

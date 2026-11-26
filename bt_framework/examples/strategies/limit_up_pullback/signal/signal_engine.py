@@ -52,6 +52,7 @@ SKDJ_PARAM = (9, 3)
 EXP_PARAM = (12, 50)
 WARMUP_DAYS = 20         # 分钟指标预热：往前多读的交易日数（60分钟MA60需60根≈15天）
 WIN_DAYS = 15            # 回调窗口：涨停后交易日数
+COND_DAYS = 10           # 路径B条件单有效期：跌破0.192后追踪盘中突破的交易日数
 MIN_START = pd.Timestamp("2020-01-01")  # 分钟数据起点（前复权60分钟 2020 起）
 ANCHOR_MAX = 0.30          # 锚点涨幅上限：涨停日收盘价/前11日最低点-1 ≤ 此值；None=不过滤
 MA20_MARGIN = 0.01         # 7.3.2 交叉价距 MA20 下限：pos ≤ MA20×(1-margin)，剔除贴边追高；0=不筛
@@ -380,14 +381,15 @@ def _is_one_word_limit_down(dd, i, code):
 
 
 def detect_box_breakout_daily(dd, idx, code):
-    """新V9买入路径B：收盘价跌破锚点下沿 → 后期收盘价站上 下沿+0.192×振幅 → 买入。
+    """新V9买入路径B（条件单版）：回调收盘跌破 0.192 位置(r192) → 挂条件单@r192，
+    未来 COND_DAYS 个交易日内盘中突破成交，只成交一次。
 
     结构 = 锚点(idx) + 前5个交易日内涨停/炸板，合计 ≤ 2（防追高）。
-    箱体上沿 = 结构涨停收盘价高点；下沿 = 影子开盘价低点（min(开盘,前收)）。
-    跌破/站上均用收盘价口径（盘中 Low/High 不算）。
-    放弃：买入日开盘即一字涨停 / 一字跌停。
+    箱体上沿 = 结构涨停收盘价高点；下沿 = min(影子开盘价低点, 当天最低价)。
+    成交价：跳空高开(Open>r192)→开盘价 Open；否则盘中 High≥r192 → r192。
+    一字涨停突破日（开盘即封板买不进）→ 整体作废（不顺延）。
 
-    返回 (信号名, 买入日) 或 None。
+    返回 (信号名, 成交日, 成交价, 是否跌破下沿) 或 None。
     """
     # ① 结构涨停集合：锚点 + 前5个交易日内涨停/炸板
     struct = [idx]
@@ -397,32 +399,38 @@ def detect_box_breakout_daily(dd, idx, code):
     if len(struct) > 2:
         return None  # 合计 > 2，防追高
 
-    # ② 箱体上下沿：上沿=结构涨停收盘价高点；下沿=影子开盘价低点
+    # ② 箱体上下沿：上沿=结构涨停收盘价高点；下沿=min(影子开盘价低点, 当天最低价)
     tops = [float(dd["Close"].iloc[j]) for j in struct]
-    shadows = []
+    bottoms = []
     for j in struct:
         prev_close = float(dd["Close"].iloc[j - 1]) if j > 0 else float(dd["Open"].iloc[j])
-        shadows.append(min(float(dd["Open"].iloc[j]), prev_close))
+        bottoms.append(min(float(dd["Open"].iloc[j]), prev_close, float(dd["Low"].iloc[j])))
     top = max(tops)
-    bottom = min(shadows)
+    bottom = min(bottoms)
     amp = top - bottom
     if amp <= 0:
         return None
     r192 = bottom + 0.192 * amp
 
-    # ③ 回调窗口内判定：收盘价跌破下沿 → 收盘价站上 下沿+0.192×振幅 买入
+    # ③ 条件单：回调窗口内首次收盘跌破 r192 → 挂单，未来 COND_DAYS 日盘中突破成交
     end = min(idx + 1 + WIN_DAYS, len(dd))
-    if idx + 1 >= end:
-        return None
-    broke_bottom = False
     for i in range(idx + 1, end):
-        close = float(dd["Close"].iloc[i])
-        if close < bottom:          # 收盘价跌破下沿（收盘价口径，非盘中Low）
-            broke_bottom = True
-        if broke_bottom and close > r192:
-            if _is_one_word_limit(dd, i, code) or _is_one_word_limit_down(dd, i, code):
-                return None  # 买入日一字涨停/跌停，放弃
-            return "破下沿站上0.192", dd["date"].iloc[i]
+        if float(dd["Close"].iloc[i]) >= r192:
+            continue  # 尚未跌破 0.192，继续等回调
+        # 跌破 0.192 → 挂条件单 @ r192，未来 COND_DAYS 个交易日追踪盘中突破
+        broke_bottom = float(dd["Close"].iloc[i]) < bottom  # 挂单日是否已跌破下沿
+        for j in range(i + 1, min(i + 1 + COND_DAYS, end)):
+            if float(dd["Close"].iloc[j]) < bottom:
+                broke_bottom = True  # 挂单期间收盘跌破下沿
+            if _is_one_word_limit(dd, j, code):
+                return None  # 一字涨停突破日买不进 → 整体作废（不顺延）
+            op = float(dd["Open"].iloc[j])
+            hi = float(dd["High"].iloc[j])
+            if op > r192:          # 跳空高开越过挂单价 → 开盘价成交
+                return "破0.192条件单", dd["date"].iloc[j], op, broke_bottom
+            if hi >= r192:         # 盘中触及挂单价 → r192 成交
+                return "破0.192条件单", dd["date"].iloc[j], r192, broke_bottom
+        return None  # COND_DAYS 日未突破 → 作废
     return None
 
 
@@ -483,23 +491,16 @@ def main(limit=None):
         idx = pos[0]
         if idx + 1 >= len(dd):
             return rows
-        # ── V9: 两条独立买入路径 ── ①低位SKDJ金叉(K<50) ②收盘破下沿站上0.192
+        # ── V9: 仅路径B「0.192条件单」（SKDJ金叉路径已废弃）
         if SIGNAL_VERSION == "V9":
-            skdj_hit = detect_skdj_daily(dd, idx, code)
-            if skdj_hit:
-                sig_name, sig_date = skdj_hit
-                rows.append({
-                    "code": code, "limit_date": limit_date, "gene": r["gene"], "tier": r["tier"],
-                    "limit_count": r.get("limit_count"), "zhaban_count": r.get("zhaban_count"),
-                    "signal": sig_name, "signal_time": sig_date, "level": "日线",
-                })
             box_hit = detect_box_breakout_daily(dd, idx, code)
             if box_hit:
-                sig_name, sig_date = box_hit
+                sig_name, sig_date, buy_price, break_bottom = box_hit
                 rows.append({
                     "code": code, "limit_date": limit_date, "gene": r["gene"], "tier": r["tier"],
                     "limit_count": r.get("limit_count"), "zhaban_count": r.get("zhaban_count"),
                     "signal": sig_name, "signal_time": sig_date, "level": "日线",
+                    "buy_price": buy_price, "break_bottom": break_bottom,
                 })
             return rows
         # ── V8: 日线SKDJ金叉（兼容保留） ──

@@ -79,7 +79,7 @@ def main():
             "buy_date": buy_date, "buy_time": buy_time, "buy_price": buy_price, "signal": signal,
             "sell_date": sell_date, "sell_price": sell_price, "reason": reason,
             "sell_ratio": sell_ratio, "pnl_pct": pnl_pct, "hold_days": hold_days,
-            "total_shares": total_shares, "matched_shares": matched_shares,
+            "total_shares": total_shares, "matched_shares": matched_shares, "profit": profit,
         })
 
     trades_by_code = {}
@@ -92,10 +92,12 @@ def main():
         for buy_key, group in buy_groups.items():
             buy_time, buy_price, signal = buy_key
             first = group[0]
+            buy_total_pnl = sum(r["profit"] for r in group)   # 该次买入的最终总盈亏
             daily.append({
                 "date": buy_time, "price": buy_price, "type": "buy",
                 "sub_type": "buy", "reason": SIGNAL_DESC.get(signal, signal),
                 "total_shares": round(first["total_shares"]),
+                "buy_pnl": round(buy_total_pnl, 0), "buy_win": buy_total_pnl > 0,
             })
             for r in group:
                 daily.append({
